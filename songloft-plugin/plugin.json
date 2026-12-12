@@ -1,0 +1,35 @@
+{
+  "name": "听书音源",
+  "version": "2026.12.12.5",
+  "description": "接入 stock99 听书源，支持搜索/导入/小爱语音点播，并提供网页播放器（1:1 复刻拾音TV 界面，选集/进度/自动连播/移除）",
+  "author": "seagull",
+  "homepage": "",
+  "license": "MIT",
+  "entryPath": "shiyin",
+  "main": "main.js",
+  "minHostVersion": "2.6.0",
+  "permissions": [
+    "storage",
+    "songs.read",
+    "songs.write",
+    "playlists.read",
+    "playlists.write"
+  ],
+  "publicPaths": [
+    "/stream",
+    "/api/search",
+    "/api/search/topone",
+    "/api/detail",
+    "/api/sources",
+    "/api/subscriptions",
+    "/api/import",
+    "/api/base",
+    "/api/player/bootstrap",
+    "/api/player/books",
+    "/api/player/episodes",
+    "/api/player/control",
+    "/api/player/autoplay",
+    "/api/player/cover",
+    "/api/player/remove"
+  ]
+}
