@@ -259,6 +259,18 @@ public static class ChapterPage {
 - 缓存写在独立的 `shiyin_chapter_pages`（7 天、每书 24 页、全局 96 页），
   不覆盖旧的整本目录缓存；旧缓存在网络失败时兜底。
 
+## Songloft 插件版
+
+同一套内容源逻辑也做成了 [Songloft](https://songloft.com) 的 JS 插件，跑在电视盒子/群晖上，
+配合小爱音箱语音点歌听书，并提供一个网页播放器（1:1 复刻 App 的 TV 界面）。
+
+目录：[`songloft-plugin/`](songloft-plugin/) —— 安装与配置见
+[`songloft-plugin/README.md`](songloft-plugin/README.md)。
+
+- 依赖宿主 Songloft `>= 2.6.0` 与 MIoT 插件（小爱音箱设备托管）
+- 后端端点：搜索 / 详情 / 订阅 / 导入 / 播放器控制（选集、进度、自动连播、移除）
+- 前端页面由插件根路由 `/api/v1/jsplugin/<entry>/` 直出，无需单独部署
+
 ## 已知限制
 
 - 应用不内置内容源，首次使用必须自己添加订阅，否则首页、分类和搜索都是空状态。
