@@ -971,26 +971,119 @@ async function handleSearch(req) {
   return json(200, { ok: true, count: out.length, items: out, errors: errs.length ? errs : undefined })
 }
 
+// ===== 语音点播：书名归一化 + 书架匹配 =====
+// MIoT 规则引擎会先把「播放听书」「我想听的是」这类前缀吃掉再转发 keyword，
+// 所以这里不能再要求 keyword 自带「听书/评书」前缀（旧逻辑导致所有听书点播 404 让位洛雪）。
+// 改用书架匹配认领：用户点播的书几乎都在书架里，命中后零网络请求直接返回 stream URL。
+function normBookName(s) {
+  return String(s || '').toLowerCase()
+    .replace(/[|：:·•\-—_,，。！？!?'"（）()【】\[\]\s]/g, '')
+    .replace(/^(?:的|了|是|给我|我想听|我要听|我想听的是|请播放|播放|来一段|来一集|放)/, '')
+    .replace(/(全集|广播剧|有声书|有声小说|听书|评书|精品|完整版)$/i, '')
+}
+// 子序列匹配：kw 的每个字按顺序出现在 name 里（「奶龙上学记二年级」→「奶龙上学记惊喜二年级」）
+// 纯音乐点播特征：这些词出现时让位洛雪，不抢
+function looksLikeMusic(kw) {
+  return /(晴天|歌曲|精选|合集|专辑|单曲|原唱|翻唱|周杰伦|薛之谦|牛仔|流行|音乐|mv|现场版|演唱会)/i.test(kw)
+}
+
+function subseq(kw, name) {
+  if (!kw) return false
+  let j = 0
+  for (let i = 0; i < name.length && j < kw.length; i++) if (name[i] === kw[j]) j++
+  return j === kw.length
+}
+function bookScore(kw, bookName) {
+  const n = normBookName(bookName)
+  if (!n) return 0
+  if (kw === n) return 100
+  if (n.indexOf(kw) >= 0) return 80 - (n.length - kw.length)
+  if (kw.indexOf(n) >= 0 && n.length >= 3) return 70
+  // 短词不做子序列，避免「晴天」误抢音乐
+  if (kw.length >= 4 && subseq(kw, n)) return 50 - (n.length - kw.length)
+  return 0
+}
+// 从书架书构造 topone 命中结果（不触发 srcDetail，毫秒级）
+async function toponeFromBook(book, base) {
+  const d = await hostApi('/api/v1/playlists/' + book.id + '/songs?limit=1000')
+  const songs = (d && (d.songs || d.data)) || []
+  if (!songs.length) return null
+  const song = songs[0]
+  let sid = ''
+  const m = String(song.source_url || '').match(/[?&]id=([^&]+)/)
+  if (m) try { sid = decodeURIComponent(m[1]) } catch (e) { sid = m[1] }
+  if (!sid) {
+    // 兜底：从 playlist description 取 source:bookId
+    const dm = String(book.description || '').match(/\[shiyin\s+([^\]]+)\]/)
+    if (dm) sid = dm[1] + '|1'
+  }
+  if (!sid) return null
+  return {
+    title: String(song.title || book.name),
+    artist: String(song.artist || '有声书'),
+    album: book.name,
+    cover_url: String(song.cover_url || book.cover_url || ''),
+    duration: Number(song.duration) || 0,
+    url: base + '/api/v1/jsplugin/shiyin/stream?id=' + encodeURIComponent(sid),
+    plugin_entry_path: 'shiyin',
+    source_data: JSON.stringify({ playlist_id: book.id, sid: sid, fromShelf: true }),
+  }
+}
+
 // MIoT external-search topone: POST {keyword} -> {code, data}
-// 只处理带听书前缀的查询，普通歌曲让位洛雪
+// 书架匹配优先；未命中才走源搜索；纯音乐词让位洛雪。
 async function handleTopOne(req) {
   let body = {}
   try { body = JSON.parse(req.body || '{}') } catch (e) {}
   let keyword = String(body.keyword || '').replace(/\s+/g, ' ').trim()
   if (!keyword) return json(200, { code: 404, msg: 'empty keyword' })
-  const prefix = /^(?:(?:请给我|给我|我想听的是|我想听|播放|放)\s*)?(听书|有声书|有声小说|评书)[：:\s]*/i
-  if (!prefix.test(keyword)) return json(200, { code: 404, msg: 'not an audiobook query' })
-  keyword = keyword.replace(prefix, '').trim()
+  // 兼容少数未剥离前缀的场景
+  keyword = keyword.replace(/^(?:(?:请给我|给我|我想听的是|我想听|我要听|播放|放)\s*)?(听书|有声书|有声小说|评书)[：:\s]*/i, '').trim()
   if (!keyword) return json(200, { code: 404, msg: 'empty book keyword' })
 
+  const kw = normBookName(keyword)
+  if (!kw) return json(200, { code: 404, msg: 'empty keyword' })
+
   try {
+    // 1) 书架匹配（毫秒级，无外网请求）
+    const books = await resolveBooks()
+    let best = null
+    let bestScore = 0
+    for (let i = 0; i < books.length; i++) {
+      const sc = bookScore(kw, books[i].name)
+      if (sc > bestScore) { bestScore = sc; best = books[i] }
+    }
+    if (best) {
+      const base = await resolvePublicBase()
+      const data = await toponeFromBook(best, base)
+      if (data) {
+        songloft.log.info('[shiyin] topone shelf hit: ' + keyword + ' -> ' + best.name + ' (score ' + bestScore + ')')
+        return json(200, { code: 0, msg: 'success', data: data })
+      }
+    }
+
+    // 2) 书架未命中：做一次轻量源搜索兜底。听书源几乎不会有歌曲名，
+    //    搜不到就返回 404 让位洛雪；命中才认领，避免吞掉纯音乐点播。
+
+    if (looksLikeMusic(keyword)) return json(200, { code: 404, msg: 'music query, defer to lxmusic' })
+
     let hit = null
     let spec = null
     for (let i = 0; i < SOURCES.length && !hit; i++) {
       const s = SOURCES[i].spec
       try {
         const items = await srcSearch(s, keyword, 1, 9000)
-        if (items.length) { hit = items[0]; spec = s }
+        // 相关性过滤：结果标题要和关键词有足够重合，避免误吞音乐点播
+        var good = items.find(function (it) {
+          var t = normBookName(it.title || '')
+          var k = normBookName(keyword)
+          if (!t || !k) return false
+          if (t.indexOf(k) >= 0 || k.indexOf(t) >= 0) return true
+          var same = 0
+          for (var ci = 0; ci < k.length; ci++) if (t.indexOf(k[ci]) >= 0) same++
+          return k.length >= 2 && same / k.length >= 0.6
+        })
+        if (good) { hit = good; spec = s }
       } catch (e) {}
     }
     if (!hit) return json(200, { code: 404, msg: 'no audiobook found' })
