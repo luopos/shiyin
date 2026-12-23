@@ -22,6 +22,7 @@ import com.shiyin.app.source.Source;
 import com.shiyin.app.source.Sources;
 import com.shiyin.app.store.Prefs;
 import com.shiyin.app.util.Bg;
+import com.shiyin.app.util.ImgView;
 import com.shiyin.app.util.Ui;
 
 import java.util.ArrayList;
@@ -497,13 +498,18 @@ public class SearchActivity extends Activity {
         Bg.run(new Callable<List<Book>>() {
             @Override
             public List<Book> call() throws Exception {
-                return source.search(kw, page);
+                List<Book> books = source.search(kw, page);
+                if (generation == searchGeneration) ImgView.prefetchBooks(books);
+                return books;
             }
         }, new Bg.Cb<List<Book>>() {
             @Override
             public void ok(List<Book> v) {
                 if (generation != searchGeneration || isFinishing()) return;
-                if (v != null) merged.addAll(v);
+                if (v != null) {
+                    ImgView.prefetchBooks(v);
+                    merged.addAll(v);
+                }
                 doneSources[0]++;
                 flush(kw, merged, doneSources[0], totalSources);
             }

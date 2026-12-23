@@ -246,7 +246,30 @@ public final class JsonSource extends Source {
         JSONObject paged = chapters == null ? null : chapters.optJSONObject("paged");
         if (paged == null) return super.chapterPage(book, page);
 
-        String url = url(paged, vars("id", book == null ? "" : book.id, "page", page,
+        String bookId = book == null ? "" : book.id;
+        // 1) 本地目录规则优先：App 直连上游拉单页，不必等服务器拉整本目录
+        if (ChapterRules.hasRules(paged)) {
+            Map<String, String> urlVars = vars("id", bookId, "bookId", bookId,
+                    "page", page, "page0", page, "page1", page + 1,
+                    "pageNum", page + 1, "pageSize", CHAPTER_PAGE_SIZE);
+            Map<String, String> rawVars = new HashMap<>();
+            rawVars.put("id", bookId);
+            rawVars.put("bookId", bookId);
+            rawVars.put("page", String.valueOf(page));
+            try {
+                ChapterPage local = ChapterRules.run(paged, urlVars, rawVars, headers,
+                        page, CHAPTER_PAGE_SIZE);
+                if (local != null && local.chapters != null && !local.chapters.isEmpty()) {
+                    local.meta = book != null ? copyBook(book) : local.meta;
+                    return local;
+                }
+            } catch (Exception ignored) {
+                // 落到下面的 paged.url 代理兜底
+            }
+        }
+
+        if (text(paged, "url").length() == 0) return super.chapterPage(book, page);
+        String url = url(paged, vars("id", bookId, "page", page,
                 "page0", page, "page1", page + 1, "kw", "", "cat", "", "chapterId", ""));
         JSONObject root = fetch(url);
         JSONArray items = array(root, text(paged, "items"));

@@ -36,6 +36,12 @@ public final class TvCover extends ImageView {
             };
     // 搜索列表与书架可能同时展示多张封面；扩大并发下载数，避免队列排队导致封面迟迟不出现。
     private static final ExecutorService POOL = Executors.newFixedThreadPool(16);
+    private interface Callback {
+        void onLoaded(Bitmap bitmap);
+    }
+
+    private static final java.util.Map<String, java.util.List<Callback>> WAITERS =
+            new java.util.HashMap<String, java.util.List<Callback>>();
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
     private String current;
@@ -45,6 +51,66 @@ public final class TvCover extends ImageView {
         super(context);
         setScaleType(ScaleType.CENTER_CROP);
         setBackgroundColor(Ui.BG3);
+    }
+
+    /** 结果到达时立即预热；load 同 URL 会订阅同一任务，不会重复下载。 */
+    public static void prefetchBooks(java.util.List<com.shiyin.app.model.Book> books) {
+        if (books == null) return;
+        for (com.shiyin.app.model.Book book : books) {
+            if (book == null) continue;
+            loadBitmap(book.cover, null);
+        }
+    }
+
+    private static void loadBitmap(final String url, final Callback callback) {
+        if (url == null || url.length() == 0) return;
+        final Bitmap cached;
+        synchronized (WAITERS) {
+            // 缓存检查和任务注册共用锁，避免下载完成时又启动重复任务。
+            cached = CACHE.get(url);
+            if (cached == null) {
+                java.util.List<Callback> callbacks = WAITERS.get(url);
+                if (callbacks != null) {
+                    if (callback != null) callbacks.add(callback);
+                    return;
+                }
+                callbacks = new java.util.ArrayList<Callback>();
+                if (callback != null) callbacks.add(callback);
+                WAITERS.put(url, callbacks);
+            }
+        }
+        if (cached != null) {
+            if (callback != null) {
+                UI.post(new Runnable() {
+                    @Override public void run() {
+                        callback.onLoaded(cached);
+                    }
+                });
+            }
+            return;
+        }
+        POOL.execute(new Runnable() {
+            @Override public void run() {
+                // 先按原地址拉；失败（如设备不信任源站证书链）且是 https 时退回 http 再试一次。
+                Bitmap bitmap = fetch(url);
+                if (bitmap == null && url.startsWith("https://")) {
+                    bitmap = fetch("http://" + url.substring("https://".length()));
+                }
+                final Bitmap result = bitmap;
+                final java.util.List<Callback> callbacks;
+                synchronized (WAITERS) {
+                    if (result != null) CACHE.put(url, result);
+                    callbacks = WAITERS.remove(url);
+                }
+                if (callbacks != null && !callbacks.isEmpty()) {
+                    UI.post(new Runnable() {
+                        @Override public void run() {
+                            for (Callback waiter : callbacks) waiter.onLoaded(result);
+                        }
+                    });
+                }
+            }
+        });
     }
 
     public void load(final String url) {
@@ -57,22 +123,10 @@ public final class TvCover extends ImageView {
             setImageBitmap(cached);
             return;
         }
-        POOL.execute(new Runnable() {
+        loadBitmap(url, new Callback() {
             @Override
-            public void run() {
-                // 先按原地址拉；失败（如设备不信任源站证书链）且是 https 时退回 http 再试一次
-                Bitmap bitmap = fetch(url);
-                if (bitmap == null && url.startsWith("https://")) {
-                    bitmap = fetch("http://" + url.substring("https://".length()));
-                }
-                final Bitmap result = bitmap;
-                if (result != null) CACHE.put(url, result);
-                UI.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (result != null && url.equals(current)) setImageBitmap(result);
-                    }
-                });
+            public void onLoaded(Bitmap bitmap) {
+                if (bitmap != null && url.equals(current)) setImageBitmap(bitmap);
             }
         });
     }

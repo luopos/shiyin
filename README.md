@@ -211,6 +211,69 @@
 
 本地搜索规则返回的每条 `Book` 会带有源 `id`（App 自动回填）。点击搜索结果后，App 仍按订阅里的 `detail`、`play` 配置去取详情和播放地址，所以这两部分可以照常指向你自己的服务接口，不受搜索本地化的影响。
 
+#### 本地目录分页规则（`detail.chapters.paged.rules`）
+
+章节列表同样支持「订阅只下发规则、App 本地执行」，手机与 TV 端通用：
+
+- 配了 `detail.chapters.paged` 的源会按页拉目录（每页固定 **50** 条，`page` 从 **0** 开始）；
+- `paged.rules` 非空时，App 优先在本地逐条执行，第一条返回**非空章节目录**的规则生效；
+- 网络失败、非 2xx、返回非空 `error`、`apiStatus` 非 0、`status` 形如 `n1006` 或解析为空，自动换下一条；
+- 所有本地规则失败时，回退到 `paged.url`；没配 `paged` 的旧订阅则回退到原有整本 `detail.url`；
+- 播放中跨页继续取章节也走同一套本地规则。
+
+**`paged.rules` URL 模板变量**：
+
+| 变量 | 含义 |
+| --- | --- |
+| `{id}` / `{bookId}` | 书籍 id（已 URL 编码） |
+| `{page}` / `{page0}` | 从 0 开始的页码（第 1 页为 0） |
+| `{page1}` / `{pageNum}` | 从 1 开始的页码（第 1 页为 1） |
+| `{pageSize}` | 固定为 `50` |
+
+**`fields` 字段映射**（支持 `id`、`title`、`duration`、`paid`、`paidAny`）：
+
+- 值为字符串时是 JSON 点路径（如 `"name"`）；
+- `id` 的值若包含 `{...}`，会按模板拼接：优先取当前条目字段，取不到再取上下文变量（`bookId` / `id`）。例如 `"{bookId}*{section}"`；
+- `paid`：布尔 `true`、非零数字或 `"1"` 视为付费；
+- `paidAny`：点路径数组，任一字段为真即视为付费（适合付费标志分散在多个字段的接口）。
+
+示例（虚构域名，仅演示写法）：
+
+```json
+{
+  "detail": {
+    "url": "https://proxy.example.com/detail?id={id}",
+    "meta": "book",
+    "fields": { "id": "id", "title": "title" },
+    "chapters": {
+      "items": "chapters",
+      "fields": { "id": "id", "title": "title", "duration": "duration", "paid": "paid" },
+      "paged": {
+        "url": "https://proxy.example.com/chapters?id={id}&page={page}",
+        "items": "chapters", "total": "total", "hasMore": "hasMore",
+        "fields": { "id": "id", "title": "title", "duration": "duration", "paid": "paid" },
+        "rules": [
+          {
+            "type": "json",
+            "url": "https://api.example.com/book/{id}/menu?pn={page1}&size={pageSize}&sort=0",
+            "headers": { "Referer": "https://example.com/" },
+            "items": "data.list",
+            "total": "data.total",
+            "fields": {
+              "id": "{bookId}*{secNo}",
+              "title": "chapterName",
+              "duration": "seconds",
+              "paid": "price",
+              "paidAny": ["vipOnly"]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
+```
+
 ## 功能
 
 **浏览与搜索**

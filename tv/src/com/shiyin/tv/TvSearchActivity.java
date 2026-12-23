@@ -415,7 +415,8 @@ public class TvSearchActivity extends Activity {
                                             if (generation != searchGeneration || isFinishing()) {
                                                 return;
                                             }
-                                            // 边搜边出：把当前累计结果直接画出来
+                                            // 结果页回调到达时立即预热封面，不等下面重绘完才排队下载。
+                                            TvCover.prefetchBooks(snapshot);
                                             renderHits(kw, snapshot);
                                             statusView.setText("「" + kw + "」已找到 "
                                                     + snapshot.size() + " 本 · 已扫 "
@@ -469,7 +470,9 @@ public class TvSearchActivity extends Activity {
         Bg.run(new Callable<List<Book>>() {
             @Override
             public List<Book> call() throws Exception {
-                return source.search(kw, page);
+                List<Book> books = source.search(kw, page);
+                if (generation == searchGeneration) TvCover.prefetchBooks(books);
+                return books;
             }
         }, new Bg.Cb<List<Book>>() {
             @Override
@@ -544,6 +547,7 @@ public class TvSearchActivity extends Activity {
         if (done < total) {
             statusView.setText("已搜 " + done + "/" + total + " 个源，命中 " + view.size() + " 本");
             statusView.setTextColor(Ui.DIM2);
+            if (!view.isEmpty()) renderHits(kw, view);
             return;
         }
 

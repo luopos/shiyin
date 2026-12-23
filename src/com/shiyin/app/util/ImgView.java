@@ -11,6 +11,7 @@ import android.util.LruCache;
 import android.widget.ImageView;
 
 import com.shiyin.app.net.Http;
+import com.shiyin.app.model.Book;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -58,16 +59,36 @@ public final class ImgView extends ImageView {
         });
     }
 
-    public static void loadBitmap(final String url, final Callback callback) {
-        Bitmap cached = CACHE.get(url);
-        if (cached != null) {
-            final Bitmap result = cached;
-            UI.post(new Runnable() {
-                @Override public void run() { callback.loaded(result); }
-            });
-            return;
+    /**
+     * 结果到达时即可调用；不等列表创建/刷新完成，后台预热缓存。
+     * 与稍后 ImgView.load(url) 共用 WAITERS，同 URL 不会重复下载。
+     */
+    public static void prefetch(final String url) {
+        if (url == null || url.length() == 0 || CACHE.get(url) != null) return;
+        loadBitmap(url, new Callback() {
+            @Override public void loaded(Bitmap bitmap) {
+                // 只预热缓存；列表行创建后会从 CACHE 立即取图。
+            }
+        });
+    }
+
+    public static void prefetchBooks(List<Book> books) {
+        if (books == null) return;
+        for (Book book : books) {
+            if (book != null) prefetch(book.cover);
         }
+    }
+
+    public static void loadBitmap(final String url, final Callback callback) {
         synchronized (WAITERS) {
+            Bitmap cached = CACHE.get(url);
+            if (cached != null) {
+                final Bitmap result = cached;
+                UI.post(new Runnable() {
+                    @Override public void run() { callback.loaded(result); }
+                });
+                return;
+            }
             List<Callback> pending = WAITERS.get(url);
             if (pending != null) {
                 pending.add(callback);
