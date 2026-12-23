@@ -34,7 +34,8 @@ public final class TvCover extends ImageView {
                     return bitmap.getRowBytes() * bitmap.getHeight();
                 }
             };
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(3);
+    // 搜索列表与书架可能同时展示多张封面；扩大并发下载数，避免队列排队导致封面迟迟不出现。
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(16);
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
     private String current;

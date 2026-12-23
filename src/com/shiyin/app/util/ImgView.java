@@ -27,7 +27,7 @@ public final class ImgView extends ImageView {
             return bitmap.getByteCount();
         }
     };
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(16);
     private static final Map<String, List<Callback>> WAITERS = new HashMap<>();
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private String current;
