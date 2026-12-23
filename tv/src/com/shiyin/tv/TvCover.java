@@ -59,23 +59,10 @@ public final class TvCover extends ImageView {
         POOL.execute(new Runnable() {
             @Override
             public void run() {
-                Bitmap bitmap = null;
-                try {
-                    // 封面失败不该重试 4 次，用 once。
-                    Http.Resp r = Http.once(url, null);
-                    byte[] data = r.bytes;
-                    if (r.ok() && data != null && data.length > 0) {
-                        BitmapFactory.Options bounds = new BitmapFactory.Options();
-                        bounds.inJustDecodeBounds = true;
-                        BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
-                        int sample = 1;
-                        while (Math.max(bounds.outWidth, bounds.outHeight) / sample > 640) sample *= 2;
-                        BitmapFactory.Options options = new BitmapFactory.Options();
-                        options.inSampleSize = sample;
-                        bitmap = BitmapFactory.decodeByteArray(data, 0, data.length, options);
-                    }
-                } catch (Throwable ignored) {
-                    // 断网、403、坏图都只是没封面，不影响列表。
+                // 先按原地址拉；失败（如设备不信任源站证书链）且是 https 时退回 http 再试一次
+                Bitmap bitmap = fetch(url);
+                if (bitmap == null && url.startsWith("https://")) {
+                    bitmap = fetch("http://" + url.substring("https://".length()));
                 }
                 final Bitmap result = bitmap;
                 if (result != null) CACHE.put(url, result);
@@ -87,6 +74,28 @@ public final class TvCover extends ImageView {
                 });
             }
         });
+    }
+
+    private static Bitmap fetch(String url) {
+        Bitmap bitmap = null;
+        try {
+            // 封面失败不该重试 4 次，用 once。
+            Http.Resp r = Http.once(url, null);
+            byte[] data = r.bytes;
+            if (r.ok() && data != null && data.length > 0) {
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+                int sample = 1;
+                while (Math.max(bounds.outWidth, bounds.outHeight) / sample > 640) sample *= 2;
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inSampleSize = sample;
+                bitmap = BitmapFactory.decodeByteArray(data, 0, data.length, options);
+            }
+        } catch (Throwable ignored) {
+            // 断网、403、坏图都只是没封面，不影响列表。
+        }
+        return bitmap;
     }
 
     @Override

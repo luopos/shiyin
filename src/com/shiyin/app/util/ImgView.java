@@ -79,22 +79,11 @@ public final class ImgView extends ImageView {
         }
         POOL.execute(new Runnable() {
             @Override public void run() {
-                Bitmap bitmap = null;
-                try {
-                    Http.Resp response = Http.get(url, null, Http.UA);
-                    if (response.ok() && response.bytes != null && response.bytes.length > 0) {
-                        byte[] bytes = response.bytes;
-                        BitmapFactory.Options bounds = new BitmapFactory.Options();
-                        bounds.inJustDecodeBounds = true;
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
-                        int sample = 1;
-                        while (Math.max(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2;
-                        BitmapFactory.Options options = new BitmapFactory.Options();
-                        options.inSampleSize = sample;
-                        bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
-                    }
-                } catch (Exception ignored) {
-                    // 封面失败不阻塞列表或播放。
+                // 先按原地址拉；若失败（常见于部分设备不信任源站证书链）且是 https，
+                // 再退回 http 试一次（源站 80 端口通常直接提供图片且不强制跳转）。
+                Bitmap bitmap = fetchBitmap(url);
+                if (bitmap == null && url.startsWith("https://")) {
+                    bitmap = fetchBitmap("http://" + url.substring("https://".length()));
                 }
                 final Bitmap result = bitmap;
                 if (result != null) CACHE.put(url, result);
@@ -108,6 +97,28 @@ public final class ImgView extends ImageView {
                 });
             }
         });
+    }
+
+    private static Bitmap fetchBitmap(String url) {
+        Bitmap bitmap = null;
+        try {
+            // 用 once 而非带 4 次重试的 get：封面不值得重试，失败要快速落到 http 兜底
+            Http.Resp response = Http.once(url, null);
+            if (response.ok() && response.bytes != null && response.bytes.length > 0) {
+                byte[] bytes = response.bytes;
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                int sample = 1;
+                while (Math.max(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2;
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inSampleSize = sample;
+                bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+            }
+        } catch (Exception ignored) {
+            // 封面失败不阻塞列表或播放。
+        }
+        return bitmap;
     }
 
     @Override protected void onDraw(Canvas canvas) {
