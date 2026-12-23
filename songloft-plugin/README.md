@@ -22,7 +22,7 @@
 
 1. **Songloft 宿主**（≥ 2.6.0），插件入口 `entryPath = shiyin`
 2. **MIoT 插件**（同宿主）提供小爱音箱播放器代理，端点前缀 `/api/v1/jsplugin/miot/api`
-3. 一个听书订阅 JSON（插件自带默认订阅，也可在「发现 → 订阅源」里换成自己的）
+3. 一个听书订阅 JSON（插件不预置默认订阅，请在「发现 → 订阅源」里添加自己的订阅地址）
 
 插件通过 Songloft 提供的 `getToken()` / `getHostUrl()` 调宿主 API，**不在源码里保存任何
 token、账号或设备 ID**；小爱设备从 MIoT `/accounts` 动态取第一个 managed 设备。

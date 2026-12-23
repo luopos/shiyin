@@ -60,7 +60,7 @@ public class TvMainActivity extends Activity {
     private static final String[] TAB_NAMES = {"首页", "分类", "书架", "我的"};
     private static final String[] TAB_ICONS = {"⌂", "▤", "▥", "⚙"};
     private static final int GRID_COLUMNS = 5;
-    private static final String DEFAULT_SUBSCRIPTION = "https://stock99.kdns.fr/shiyin/sources.json";
+    private static final String DEFAULT_SUBSCRIPTION = "https://example.com/sources.json";
 
     private FrameLayout content;
     private LinearLayout navRail;

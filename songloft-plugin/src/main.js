@@ -5,14 +5,15 @@
  * 源由订阅内容驱动（模板变量 + JSON 点路径），不硬编码任何接口地址。
  *
  * 订阅管理：add / remove / list / refresh，缓存在 songloft.storage，24h 自动刷新。
- * 默认订阅：stock99（用户提供的 sources.json）。断网用缓存兜底。
+ * 订阅来源：用户在「订阅源」中自行添加（DEFAULT_SUB_URL 留空表示不预置默认订阅）。断网用缓存兜底。
  *
  * 播放：入库 URL 指向本插件 /stream（publicPaths 免 JWT），
  * 每次播放实时按订阅 play 模板取新链并 302 跳转，规避上游 m4a 直链 24h 过期。
  * sid 格式 <source>|<bookId>|<chapter> 保持不变，兼容已入库歌曲。
  */
 
-const DEFAULT_SUB_URL = 'https://stock99.kdns.fr/shiyin/sources.json'
+// 预置订阅地址留空：不内置任何第三方订阅，安装后由使用者自行添加
+const DEFAULT_SUB_URL = ''
 const STORAGE_SUBS = 'shiyin.subs.v1'          // JSON: [{url, body, savedAt}]
 const STORAGE_BASE = 'shiyin.public_base'       // 手动覆盖的对外基地址
 const SUB_TTL_MS = 24 * 60 * 60 * 1000
@@ -511,8 +512,8 @@ function loadSubs() {
   } catch (e) {
     songloft.log.warn('[shiyin] load subs failed: ' + e.message)
   }
-  // 首次: 塞默认订阅 URL
-  if (!SUBS.urls.length) {
+  // 首次：仅在配置了预置订阅时才预置；留空则不添加任何默认订阅
+  if (!SUBS.urls.length && DEFAULT_SUB_URL) {
     SUBS.urls = [DEFAULT_SUB_URL]
     saveSubs()
   }
