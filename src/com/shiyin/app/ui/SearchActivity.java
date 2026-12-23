@@ -43,6 +43,9 @@ public class SearchActivity extends Activity {
     private LinearLayout progressRow;
     private ProgressBar progress;
     private TextView progressText;
+    private TextView nextPage;
+    private String activeKeyword = "";
+    private int searchPage = 1;
     private BookAdapter adapter;
 
     private final List<Source> pool = new ArrayList<>();
@@ -189,6 +192,18 @@ public class SearchActivity extends Activity {
         lv.setAdapter(adapter);
         root.addView(lv);
 
+        // 搜索结果只显示一页，避免一次创建几十个 ImgView 抢占图片线程。
+        nextPage = Ui.bold(this, "", 13f, Ui.AMBER);
+        nextPage.setGravity(Gravity.CENTER);
+        nextPage.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        nextPage.setVisibility(View.GONE);
+        nextPage.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (activeKeyword.length() > 0) searchPage(activeKeyword, searchPage + 1);
+            }
+        });
+        root.addView(nextPage);
+
         // 历史区：跟结果列表互斥显示。历史项是关键词，不该借用书目行的封面位。
         // 关键：这个 ScrollView 与 lv 都是 weight=1，只隐藏 historyBox 的话
         // 外壳仍然占掉一半高度，结果列表会被压扁——看起来就像「被遮住了」。
@@ -320,7 +335,14 @@ public class SearchActivity extends Activity {
             return;
         }
         if (isFinishing() || isDestroyed()) return;
+        activeKeyword = kw;
+        searchPage = 1;
+        searchPage(kw, 1);
+    }
+
+    private void searchPage(final String kw, final int page) {
         final int generation = ++searchGeneration;
+        searchPage = page;
         Prefs.addSearchHistory(kw);
         lv.setOnItemClickListener(null);
         hideKeyboard();
@@ -345,6 +367,7 @@ public class SearchActivity extends Activity {
         if (historyScroll != null) historyScroll.setVisibility(View.GONE);
         if (historyBox != null) historyBox.setVisibility(View.GONE);
         lv.setVisibility(View.VISIBLE);
+        if (nextPage != null) nextPage.setVisibility(View.GONE);
         adapter.set(null);
         status.setText(kid
                 ? "正在儿童分类里搜「" + kw + "」…"
@@ -366,7 +389,7 @@ public class SearchActivity extends Activity {
                 searchKidSource(s, kw, generation, merged, doneSources, curDone, curTotal,
                         anyError, total);
             } else {
-                searchWholeSource(s, kw, generation, merged, doneSources, total);
+                searchWholeSource(s, kw, page, generation, merged, doneSources, total);
             }
         }
     }
@@ -468,13 +491,13 @@ public class SearchActivity extends Activity {
     }
 
     /** 普通模式：全站搜索，一个源一次请求。 */
-    private void searchWholeSource(final Source source, final String kw, final int generation,
+    private void searchWholeSource(final Source source, final String kw, final int page, final int generation,
                                    final List<Book> merged, final int[] doneSources,
                                    final int totalSources) {
         Bg.run(new Callable<List<Book>>() {
             @Override
             public List<Book> call() throws Exception {
-                return source.search(kw, 1);
+                return source.search(kw, page);
             }
         }, new Bg.Cb<List<Book>>() {
             @Override
@@ -518,6 +541,10 @@ public class SearchActivity extends Activity {
 
     private void flush(String kw, List<Book> merged, int done, int total) {
         List<Book> view = KidMode.filterSearchResults(new ArrayList<>(merged));
+        if (nextPage != null) {
+            nextPage.setVisibility(done >= total && view.size() >= 10 ? View.VISIBLE : View.GONE);
+            nextPage.setText("第 " + searchPage + " 页 · 显示 " + view.size() + " 条　点击加载下一页");
+        }
         adapter.set(view);
         boolean kid = KidMode.enabled();
         if (done < total) {

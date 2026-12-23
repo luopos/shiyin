@@ -51,6 +51,8 @@ public class TvSearchActivity extends Activity {
     private TextView inputView;
     private TextView statusView;
     private LinearLayout resultsBody;
+    private String activeKeyword = "";
+    private int searchPage = 1;
     private ScrollView resultsScroll;
     private EditText hiddenInput;
 
@@ -338,6 +340,11 @@ public class TvSearchActivity extends Activity {
 
     private void doSearch() {
         final String kw = query.toString().trim();
+        searchPage(kw, 1);
+    }
+
+    private void searchPage(final String keyword, final int requestedPage) {
+        final String kw = String.valueOf(keyword == null ? "" : keyword).trim();
         if (kw.length() == 0) {
             statusView.setText("先输入关键词");
             statusView.setTextColor(Ui.RED);
@@ -345,6 +352,8 @@ public class TvSearchActivity extends Activity {
         }
         if (searching) return;
         searching = true;
+        activeKeyword = kw;
+        searchPage = requestedPage;
 
         final boolean kid = KidMode.enabled();
         List<Source> pool = new ArrayList<Source>();
@@ -378,7 +387,7 @@ public class TvSearchActivity extends Activity {
             if (kid) {
                 searchKid(source, kw, generation, merged, done, anyError, total);
             } else {
-                searchWhole(source, kw, generation, merged, done, total);
+                searchWhole(source, kw, searchPage, generation, merged, done, total);
             }
         }
     }
@@ -455,12 +464,12 @@ public class TvSearchActivity extends Activity {
     }
 
     /** 普通模式：全站搜索。 */
-    private void searchWhole(final Source source, final String kw, final int generation,
+    private void searchWhole(final Source source, final String kw, final int page, final int generation,
                              final List<Book> merged, final int[] done, final int total) {
         Bg.run(new Callable<List<Book>>() {
             @Override
             public List<Book> call() throws Exception {
-                return source.search(kw, 1);
+                return source.search(kw, page);
             }
         }, new Bg.Cb<List<Book>>() {
             @Override
@@ -551,7 +560,7 @@ public class TvSearchActivity extends Activity {
             return;
         }
 
-        statusView.setText("「" + kw + "」共 " + view.size() + " 本"
+        statusView.setText("「" + kw + "」第 " + searchPage + " 页 · " + view.size() + " 本"
                 + (kid ? " · 仅儿童内容" : ""));
         statusView.setTextColor(kid ? Ui.TEAL : Ui.DIM2);
 
@@ -565,6 +574,21 @@ public class TvSearchActivity extends Activity {
             }));
         }
         resultsBody.addView(list);
+        if (view.size() >= 10) {
+            TextView next = TvWidgets.text(this, "第 " + searchPage + " 页 · 点击加载下一页", 16f, Ui.AMBER);
+            next.setGravity(Gravity.CENTER);
+            next.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 14));
+            next.setFocusable(true);
+            next.setClickable(true);
+            next.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (!searching && activeKeyword.length() > 0) {
+                        searchPage(activeKeyword, searchPage + 1);
+                    }
+                }
+            });
+            resultsBody.addView(next);
+        }
         resultsScroll.post(new Runnable() {
             @Override
             public void run() {
