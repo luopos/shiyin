@@ -119,6 +119,24 @@ public final class JsonSource extends Source {
 
     @Override public List<Book> search(String keyword, int page) throws Exception {
         JSONObject block = spec.getJSONObject("search");
+        // 优先用订阅下发的本地规则直连上游（避开 Worker 的 525 / 429）；
+        // 规则全部失败再回退到 Worker 代理接口。
+        if (SearchRules.hasRules(block)) {
+            try {
+                List<Book> local = SearchRules.run(block, keyword, page, headers);
+                if (!local.isEmpty()) {
+                    List<Book> out = new ArrayList<>();
+                    for (Book b : local) {
+                        if (b == null || !b.valid()) continue;
+                        b.source = id;
+                        out.add(b);
+                    }
+                    if (!out.isEmpty()) return out;
+                }
+            } catch (Exception ignored) {
+                // 落到下面的 Worker 接口兜底
+            }
+        }
         String url = url(block, vars("kw", keyword, "page", page, "page0", page - 1,
                 "page1", page + 1, "id", "", "cat", "", "chapterId", ""));
         return books(fetch(url), block);

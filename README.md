@@ -84,6 +84,133 @@
 - `search` / `categories` / `detail` / `play` 都是可选的：没有 `search` 就不出现在搜索页，没有 `paged` 就整本取回后本地每 50 集切片。
 - 引擎只发 HTTP 请求和读 JSON，**不执行任何脚本**。
 
+### 本地搜索规则（`search.rules`）
+
+订阅只负责下发「规则」，搜索请求由 App **在本机直接执行**，不再必须先经过订阅服务器。
+
+适用场景：源站只对直连友好（经服务器中转时会遇到证书链拒绝、出口 IP 限制或限流）。
+放到本地执行后，每个用户走自己的网络出口，也不容易一起被限制。
+
+**兼容与回退顺序**：
+
+1. 订阅里 `search.rules` 非空 → App 按顺序在本地逐条尝试，第一条返回**非空结果**的规则生效。
+2. 某条规则网络超时、返回非 2xx、解析报错、返回体里带非空 `error` 字段，或结果为空 → 自动换下一条。
+3. 所有本地规则都没拿到结果 → 回退到 `search.url`（原有代理接口，作为最后兜底）。
+4. 不认识的 `search.rules` 字段的旧版 App 会直接忽略它，只走 `search.url`，互不冲突。
+
+**模板变量**（用于 `url`）：`{kw}`（自动 URL 编码）、`{page}`（1 起）、`{page0}`（页码-1）、`{page1}`（页码+1）、`{pagePrefix}`（第 1 页为空串，第 n 页为 `n/`）。
+
+**规则字段**：
+
+| 字段 | 说明 |
+| --- | --- |
+| `type` | `"html"` 或 `"json"`，默认 `json` |
+| `url` | 请求地址模板 |
+| `headers` | 可选，请求头，与源级 `headers` 合并（同名以规则内为准） |
+| `itemSelector` | 仅 `html`：每条结果的 CSS 选择器（jsoup 语法） |
+| `items` | 仅 `json`：结果数组的点路径，默认 `items` |
+| `fields` | 字段映射（见下） |
+
+`fields` 支持的键：`id`、`title`（必需）、`author`、`narrator`、`cover`、`desc`。
+
+- **`json` 规则的字段值**：字符串，JSON 点路径（如 `"data.name"`），可省略写同名字段。
+- **`html` 规则的字段值**：对象 `{ "selector": "...", "attr": "...", "regex": "..." }`
+  - `selector`：相对当前结果条目查找的选择器；不写或写 `"@"` 表示条目自身。
+  - `attr`：可选，取该属性值（如 `href`、`src`）；不写则取元素文本。
+  - `regex`：可选，对取到的值再做一次正则提取，取第一个分组（无分组则取整体）；匹配不到该条跳过此字段。
+
+> 规则引擎仍然**不执行任何脚本**，只做 HTTP 请求、JSON 解析与 CSS 选择器匹配。
+
+#### 示例（虚构域名，仅演示写法）
+
+下面示例中的 `example.com`、`api.example.com` 均为演示用域名，请替换成你自己的接口地址。
+
+**示例 1：JSON 接口 + 失败降级 + 代理兜底**
+
+```json
+{
+  "id": "demo",
+  "name": "示例源",
+  "desc": "本地规则示例",
+  "headers": { "Referer": "https://example.com/" },
+  "search": {
+    "url": "https://proxy.example.com/search?kw={kw}&page={page}",
+    "items": "items",
+    "fields": { "id": "id", "title": "title", "author": "author", "cover": "cover" },
+    "rules": [
+      {
+        "type": "json",
+        "url": "https://api.example.com/v1/search?keyword={kw}&page={page}",
+        "items": "data.list",
+        "fields": {
+          "id": "bookId",
+          "title": "name",
+          "author": "authorName",
+          "cover": "coverUrl"
+        }
+      },
+      {
+        "type": "json",
+        "url": "https://backup.example.com/search?q={kw}&pn={page0}",
+        "items": "result.books",
+        "fields": {
+          "id": "id",
+          "title": "title",
+          "author": "author",
+          "cover": "pic"
+        }
+      }
+    ]
+  }
+}
+```
+
+上面这个例子里：先直连 `api.example.com`；失败则试 `backup.example.com`（注意它的页码参数用的是从 0 开始的 `{page0}`）；两者都没结果时，回退到 `search.url` 指向的 `proxy.example.com`。
+
+**示例 2：HTML 网页解析**
+
+假设搜索结果页的结构大致是：
+
+```html
+<div class="result-list">
+  <div class="card">
+    <a class="title" href="https://example.com/book/1024.html">示例有声书</a>
+    <span class="author">示例作者</span>
+    <img class="cover" src="https://example.com/cover/1024.jpg">
+  </div>
+</div>
+```
+
+对应的规则写法：
+
+```json
+{
+  "type": "html",
+  "url": "https://example.com/search/{pagePrefix}{kw}",
+  "headers": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Referer": "https://example.com/"
+  },
+  "itemSelector": ".result-list .card",
+  "fields": {
+    "id":     { "selector": "a.title", "attr": "href", "regex": "/(\d+)\.html" },
+    "title":  { "selector": "a.title" },
+    "author": { "selector": "span.author" },
+    "cover":  { "selector": "img.cover", "attr": "src" }
+  }
+}
+```
+
+说明：
+
+- `{pagePrefix}` 在这个 URL 里第 1 页展开为空，第 2 页起变为 `2/`、`3/`。如果目标站点的分页写法不同（例如 `?page={page}`），直接在 `url` 里用 `{page}` 即可。
+- `id` 字段用 `regex` 从链接 `/1024.html` 中提取出纯数字 `1024`，后续拿这个 id 去请求 `detail` 接口。
+- 很多网页搜索对 User-Agent 有要求，建议像示例一样在规则 `headers` 里显式带上浏览器 UA。
+
+#### 本地规则与详情接口的衔接
+
+本地搜索规则返回的每条 `Book` 会带有源 `id`（App 自动回填）。点击搜索结果后，App 仍按订阅里的 `detail`、`play` 配置去取详情和播放地址，所以这两部分可以照常指向你自己的服务接口，不受搜索本地化的影响。
+
 ## 功能
 
 **浏览与搜索**
