@@ -85,11 +85,14 @@ function encode(s) {
 
 function makeVars(o) {
   o = o || {}
+  const pn = Number(o.page == null ? 1 : o.page) || 1
   return {
     kw: encode(o.kw || ''),
     page: encode(o.page == null ? 1 : o.page),
     page0: encode(o.page0 == null ? (Number(o.page || 1) - 1) : o.page0),
     page1: encode(o.page1 == null ? (Number(o.page || 1) + 1) : o.page1),
+    // pagePrefix 含 '/', 不能 URL 编码: 第 1 页为 ''，第 n 页为 'n/'
+    pagePrefix: pn > 1 ? (pn + '/') : '',
     id: encode(o.id || ''),
     cat: encode(o.cat || ''),
     chapterId: encode(o.chapterId || ''),
@@ -182,10 +185,231 @@ function expandUrl(block, vars) {
   return expand(String((block && block.url) || ''), vars)
 }
 
-// 搜索 -> 书列表
+// ---------- 本地搜索规则（与 Android 版 SearchRules.java 对齐） ----------
+// 订阅的 search.rules 下发规则，由插件在宿主本地直连执行，按顺序降级。
+
+const HTML_VOID = { area: 1, base: 1, br: 1, col: 1, embed: 1, hr: 1, img: 1, input: 1, link: 1, meta: 1, param: 1, source: 1, track: 1, wbr: 1 }
+
+function decodeEntities(s) {
+  return String(s == null ? '' : s)
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"')
+    .replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(Number(n)) })
+}
+
+// 解析 HTML 为节点树。节点: { tag, attrs, children, parent }
+function parseHtml(html) {
+  const root = { tag: '#root', attrs: {}, children: [] }
+  const stack = [root]
+  const text = String(html || '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+  const re = /<\s*(\/?)\s*([a-zA-Z][a-zA-Z0-9:-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)\s*(\/?)\s*>/g
+  let m, lastIndex = 0
+  while ((m = re.exec(text)) !== null) {
+    // 文本节点（纯文本也挂到 children 上，以 {tag:null,text} 表示）
+    const t = text.slice(lastIndex, m.index)
+    if (t) stack[stack.length - 1].children.push({ tag: null, text: t, children: [], parent: stack[stack.length - 1] })
+    lastIndex = re.lastIndex
+    const closing = m[1] === '/'
+    const tag = m[2].toLowerCase()
+    const selfClose = m[4] === '/' || HTML_VOID[tag] === 1
+    if (closing) {
+      for (let i = stack.length - 1; i > 0; i--) {
+        if (stack[i].tag === tag) { stack.length = i; break }
+      }
+      continue
+    }
+    const attrs = {}
+    const attrStr = m[3] || ''
+    const are = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g
+    let am
+    while ((am = are.exec(attrStr)) !== null) {
+      attrs[am[1].toLowerCase()] = am[2] != null ? decodeEntities(am[2]) : am[3] != null ? decodeEntities(am[3]) : (am[4] != null ? decodeEntities(am[4]) : '')
+    }
+    const el = { tag: tag, attrs: attrs, children: [], parent: stack[stack.length - 1] }
+    stack[stack.length - 1].children.push(el)
+    if (!selfClose) stack.push(el)
+  }
+  const rest = text.slice(lastIndex)
+  if (rest) stack[stack.length - 1].children.push({ tag: null, text: rest, children: [], parent: stack[stack.length - 1] })
+  return root
+}
+
+// 单个简单选择器匹配: tag / .class / #id / [attr=val] / tag.class
+function matchSimple(el, s) {
+  if (!el || !el.tag || el.tag === '#root') return false
+  const parts = String(s).match(/([.#][^.#\[]+|\[[^\]]+\]|^[a-zA-Z][a-zA-Z0-9-]*|\*)/g) || []
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]
+    if (p === '*') continue
+    if (p[0] === '.') {
+      const cls = (el.attrs['class'] || '').split(/\s+/)
+      if (cls.indexOf(p.slice(1)) < 0) return false
+    } else if (p[0] === '#') {
+      if ((el.attrs['id'] || '') !== p.slice(1)) return false
+    } else if (p[0] === '[') {
+      const body = p.slice(1, -1)
+      const eq = body.indexOf('=')
+      if (eq < 0) { if (!(body in el.attrs)) return false }
+      else {
+        const k = body.slice(0, eq).trim()
+        const v = body.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '')
+        if (el.attrs[k] !== v) return false
+      }
+    } else {
+      if (el.tag !== p.toLowerCase()) return false
+    }
+  }
+  return true
+}
+
+// 后代选择器（空格分隔）+ 子代 '>' 的简化实现：自右向左逐级找祖先
+function matchSelector(el, selector) {
+  const tokens = String(selector).trim().split(/\s+/)
+  if (!tokens.length || !selector) return false
+  let idx = tokens.length - 1
+  if (!matchSimple(el, tokens[idx])) return false
+  let cur = el.parent
+  idx--
+  while (idx >= 0) {
+    let found = null
+    while (cur) {
+      if (matchSimple(cur, tokens[idx])) { found = cur; break }
+      cur = cur.parent
+    }
+    if (!found) return false
+    cur = found.parent
+    idx--
+  }
+  return true
+}
+
+function collectElements(node, out) {
+  out = out || []
+  for (let i = 0; i < (node.children || []).length; i++) {
+    const c = node.children[i]
+    if (!c.tag) continue
+    out.push(c)
+    collectElements(c, out)
+  }
+  return out
+}
+
+function queryAll(root, selector) {
+  const all = collectElements(root)
+  return all.filter(function (el) { return matchSelector(el, selector) })
+}
+
+function queryFirst(node, selector) {
+  // 相对某个条目内部查找；selector 为 '@' 或空时取自身
+  if (!selector || selector === '@') return node
+  const r = queryAll(node, selector)
+  return r.length ? r[0] : null
+}
+
+function innerText(node) {
+  if (!node) return ''
+  if (node.tag === null) return decodeEntities(node.text || '')
+  let s = ''
+  for (let i = 0; i < (node.children || []).length; i++) s += innerText(node.children[i])
+  return s
+}
+
+function cleanText(s) {
+  return String(s == null ? '' : s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+function normalizeCover(u) {
+  const s = String(u || '').trim()
+  if (s.startsWith('//')) return 'https:' + s
+  return s.replace(/^http:\/\/([^/]*bookpic[^/]*)\//, 'https://$1/')
+}
+
+async function runSearchRules(spec, rules, keyword, page, timeoutMs) {
+  const baseHeaders = sourceHeaders(spec)
+  const vars = makeVars({ kw: keyword, page: page || 1 })
+  let lastErr = '没有可用规则'
+  for (let i = 0; i < rules.length; i++) {
+    const r = rules[i]
+    if (!r || !r.url) continue
+    try {
+      const url = expand(String(r.url), vars)
+      const headers = Object.assign({}, baseHeaders, r.headers || {})
+      headers['Accept'] = headers['Accept'] || '*/*'
+      const text = await getText(url, timeoutMs || 12000, headers)
+      const type = String(r.type || 'json').toLowerCase()
+      const out = []
+      if (type === 'html') {
+        const root = parseHtml(text)
+        const sel = String(r.itemSelector || '')
+        if (!sel) throw new Error('html 规则缺少 itemSelector')
+        const items = queryAll(root, sel)
+        const f = r.fields || {}
+        for (let j = 0; j < items.length; j++) {
+          const el = items[j]
+          const pickField = function (key) {
+            const fs = f[key]
+            if (!fs || typeof fs !== 'object') return ''
+            const target = queryFirst(el, fs.selector == null ? '' : String(fs.selector))
+            if (!target) return ''
+            let raw = fs.attr ? (target.attrs[fs.attr] != null ? target.attrs[fs.attr] : '') : innerText(target)
+            if (fs.regex && raw) {
+              try {
+                const m = new RegExp(fs.regex).exec(raw)
+                if (!m) return ''
+                raw = m[1] !== undefined ? m[1] : m[0]
+              } catch (e) { return '' }
+            }
+            return String(raw || '').trim()
+          }
+          const title = cleanText(pickField('title'))
+          if (!title) continue
+          out.push({
+            id: pickField('id'), title: title,
+            author: cleanText(pickField('author')), narrator: cleanText(pickField('narrator')),
+            cover: normalizeCover(pickField('cover')), desc: cleanText(pickField('desc')),
+            status: '', songNum: '', source: sourceId(spec),
+          })
+        }
+      } else {
+        let root
+        try { root = JSON.parse(text) } catch (e) { throw new Error('非 JSON 响应') }
+        if (root && root.error) throw new Error('上游返回 error: ' + String(root.error).slice(0, 80))
+        const items = arr(root, r.items || 'items')
+        const fields = r.fields || {}
+        for (let j = 0; j < items.length; j++) {
+          const m = mapFields(items[j], fields)
+          if (m.title) {
+            m.cover = normalizeCover(m.cover)
+            m.source = sourceId(spec)
+            out.push(m)
+          }
+        }
+      }
+      if (out.length) return out
+      lastErr = '规则 ' + i + ' 无结果'
+    } catch (e) {
+      lastErr = String((e && e.message) || e)
+    }
+  }
+  throw new Error('所有本地规则失败：' + lastErr)
+}
+
+// 搜索 -> 书列表：优先订阅下发的本地 rules，全部失败回退到 url
 async function srcSearch(spec, keyword, page, timeoutMs) {
   const block = spec.search
-  if (!block || !block.url) return []
+  if (!block) return []
+  if (Array.isArray(block.rules) && block.rules.length) {
+    try {
+      const local = await runSearchRules(spec, block.rules, keyword, page || 1, timeoutMs)
+      if (local && local.length) return local
+    } catch (e) {
+      songloft.log.warn('[shiyin] local rules failed, fallback to url: ' + ((e && e.message) || e))
+    }
+  }
+  if (!block.url) return []
   const vars = makeVars({ kw: keyword, page: page || 1 })
   const url = expandUrl(block, vars)
   const root = await fetchJSON(url, sourceHeaders(spec), timeoutMs)

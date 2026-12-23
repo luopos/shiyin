@@ -78,6 +78,51 @@ songloft-plugin/
 | `GET /api/subscriptions` / `POST /api/subscriptions` | 订阅管理 |
 | `GET /api/sources` / `GET /api/base` / `GET /stream` | 源列表 / 公网 base / 音频流代理 |
 
+## 本地搜索规则（`search.rules`）
+
+与手机/TV 端一致，插件的 `srcSearch` 也支持订阅下发的本地搜索规则，在 Songloft 宿主内直接执行：
+
+1. 订阅里 `search.rules` 非空时，按顺序逐条尝试，第一条返回非空结果的规则生效；
+2. 网络失败、非 2xx、非 JSON（JSON 规则）、解析为空、或返回带非空 `error` 字段 → 自动换下一条；
+3. 所有本地规则都失败 → 回退 `search.url`；
+4. 不带 `rules` 的订阅保持原有行为，不受影响。
+
+插件内置了轻量 HTML 解析器与 CSS 选择器子集（支持标签、`.class`、`#id`、`[attr=val]`，以及空格分隔的后代选择器），
+无需在宿主内引入 jsoup。规则字段写法与主 App 一致（`type`、`url`、`headers`、`itemSelector`、`items`、`fields`），
+模板变量额外支持 `{pagePrefix}`（第 1 页为空串，第 n 页为 `n/`）。
+
+示例（虚构域名，仅演示写法）：
+
+```json
+{
+  "search": {
+    "url": "https://proxy.example.com/search?kw={kw}&page={page}",
+    "items": "items",
+    "fields": { "id": "id", "title": "title" },
+    "rules": [
+      {
+        "type": "html",
+        "url": "https://example.com/search/{pagePrefix}{kw}",
+        "headers": { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36" },
+        "itemSelector": ".result .item",
+        "fields": {
+          "id": { "selector": "a.t", "attr": "href", "regex": "/(\d+)\.html" },
+          "title": { "selector": "a.t" },
+          "author": { "selector": "span.author" },
+          "cover": { "selector": "img", "attr": "src" }
+        }
+      },
+      {
+        "type": "json",
+        "url": "https://api.example.com/search?kw={kw}&page={page}",
+        "items": "data.list",
+        "fields": { "id": "id", "title": "name", "author": "author" }
+      }
+    ]
+  }
+}
+```
+
 ## 已知限制
 
 - 小爱音箱的电台类型不支持拖动进度，只能选集或用上一集/下一集
