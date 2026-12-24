@@ -48,7 +48,6 @@ import java.util.regex.Pattern;
  *   total     json：总数字段的点路径
  *   hasMore   json：是否还有更多的字段点路径
  *   errorKeys json：这些字段非空即视为失败（如上游自报的 msg）
- *   paidAsError   上游提示含「收费/购买」时按付费章节处理
  *   urlRegex  从响应正文用正则提取地址
  *   fields    字段映射（id/title/author/narrator/cover/desc/duration/paid/paidAny）
  * </pre>
@@ -95,10 +94,13 @@ public final class LocalRules {
     /** 单条规则的超时上限（毫秒）：某个上游挂起时不能拖垮整条降级链。 */
     public static final int RULE_TIMEOUT_MS = 6000;
 
-    /** 付费章节：需要用户在官方渠道购买后才能播放。 */
-    public static final class PaidException extends IOException {
-        public PaidException(String message) { super(message); }
-    }
+    /**
+     * 上游给的提示（例如官方接口对未购买的付费集回「收费章节未购买」）。
+     *
+     * <p>只用于最后一条路也失败时的错误文案，不参与降级判断 —— 判定标准很简单：
+     * 谁真的返回了地址就用谁。
+     */
+    private static final ThreadLocal<String> LAST_HINT = new ThreadLocal<String>();
 
     /** 单条规则超时。 */
     public static final class TimeoutException extends IOException {
@@ -188,25 +190,72 @@ public final class LocalRules {
                               Map<String, String> baseHeaders, Fetcher fetcher) throws Exception {
         JSONArray rules = play == null ? null : play.optJSONArray("rules");
         if (rules == null || rules.length() == 0) throw new IOException("未配置本地播放规则");
-        String lastError = "无可用规则";
-        for (int i = 0; i < rules.length(); i++) {
-            JSONObject rule = rules.optJSONObject(i);
-            if (rule == null) continue;
-            try {
-                String url = fetchWithTimeout(rule, rawVars, baseHeaders, fetcher);
-                String address = extractAddress(rule, url);
-                if (address.length() > 0) return address;
-                lastError = "规则 " + i + " 未返回地址";
-            } catch (PaidException paid) {
-                // 付费章节：各上游结论一致（未购买就不给地址），再试下一条只是白等。
-                throw paid;
-            } catch (TimeoutException timeout) {
-                lastError = "规则 " + i + " 超时";
-            } catch (Exception e) {
-                lastError = message(e);
+        LAST_HINT.remove();
+
+        // 多通道并发竞速：谁先真的返回地址就用谁。
+        // 不做付费预判 —— 官方接口对未购买的付费集不给地址，但中转站与秒哒照样给，
+        // 所以「有没有地址」是唯一判据，不能提前根据提示下结论。
+        final java.util.List<java.util.concurrent.Future<String>> futures =
+                new java.util.ArrayList<>();
+        final java.util.List<String> errors =
+                java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
+        final java.util.concurrent.ExecutorService pool =
+                java.util.concurrent.Executors.newFixedThreadPool(Math.max(1, rules.length()));
+        try {
+            for (int i = 0; i < rules.length(); i++) {
+                final JSONObject rule = rules.optJSONObject(i);
+                if (rule == null) continue;
+                futures.add(pool.submit(new java.util.concurrent.Callable<String>() {
+                    @Override public String call() {
+                        try {
+                            String body = fetchWithTimeout(rule, rawVars, baseHeaders, fetcher);
+                            String address = extractAddress(rule, body);
+                            if (address != null && address.length() > 0) return address;
+                            errors.add("未返回地址");
+                        } catch (Exception e) {
+                            errors.add(message(e));
+                        }
+                        return null;
+                    }
+                }));
             }
+            // 谁先完成用谁（不按规则顺序等，否则慢的那条会挡住已经成功的那条）
+            String answer = null;
+            long deadline = System.currentTimeMillis()
+                    + RULE_TIMEOUT_MS + 1500;
+            while (System.currentTimeMillis() < deadline && answer == null) {
+                for (java.util.concurrent.Future<String> f : futures) {
+                    if (!f.isDone() || answer != null) continue;
+                    try {
+                        String v = f.get(0, java.util.concurrent.TimeUnit.MILLISECONDS);
+                        if (v != null && v.length() > 0) { answer = v; break; }
+                    } catch (java.util.concurrent.TimeoutException ignored) {
+                        // 还没完成，下一轮再看
+                    } catch (java.util.concurrent.CancellationException ignored) {
+                        // 被超时取消
+                    } catch (Exception e) {
+                        errors.add(message(e));
+                    }
+                }
+                if (answer == null) {
+                    try { Thread.sleep(40); } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+            if (answer != null) return answer;
+        } finally {
+            pool.shutdownNow();
         }
-        throw new IOException("所有本地播放规则均失败：" + lastError);
+
+        // 所有上游都没给出地址：把上游的提示带上，用户能看懂是什么问题
+        String hint = LAST_HINT.get();
+        String detail = errors.isEmpty() ? "无可用规则" : errors.get(0);
+        if (hint != null && hint.length() > 0) {
+            throw new IOException("所有播放通道都没有拿到地址（" + hint + "）");
+        }
+        throw new IOException("所有本地播放规则均失败：" + detail);
     }
 
     /* ---------------- 请求 ---------------- */
@@ -287,6 +336,11 @@ public final class LocalRules {
         String err = root.optString("error", "");
         if (err.length() > 0 && !"null".equals(err)) throw new IOException("上游错误：" + err);
 
+        // errorKeys 只是提示信息（例如官方接口对未购买的付费集回「收费章节未购买」）。
+        // 这里不能当成致命错误直接终止降级链 —— 后面的上游往往照样能拿到地址
+        // （实测官方不给付费集地址，秒哒与中转站都能给）。
+        // 所以只记录提示，继续往下找地址；只有所有上游都拿不到才报错。
+        String hint = "";
         JSONArray errorKeys = rule.optJSONArray("errorKeys");
         if (errorKeys != null) {
             for (int i = 0; i < errorKeys.length(); i++) {
@@ -296,12 +350,11 @@ public final class LocalRules {
                 if (v == null || v == JSONObject.NULL) continue;
                 String text = String.valueOf(v).trim();
                 if (text.length() == 0) continue;
-                if (rule.optBoolean("paidAsError", false) && looksPaid(text)) {
-                    throw new PaidException("这一集是付费章节，需要在官方 App 里购买后才能播放");
-                }
-                throw new IOException("上游提示：" + text);
+                hint = text;
+                break;
             }
         }
+        LAST_HINT.set(hint);
 
         String field = rule.optString("field", "");
         if (field.length() > 0) {
@@ -613,11 +666,6 @@ public final class LocalRules {
 
     private static boolean isUrl(String value) {
         return value != null && (value.startsWith("http://") || value.startsWith("https://"));
-    }
-
-    private static boolean looksPaid(String text) {
-        return text.contains("收费") || text.contains("购买") || text.contains("付费")
-                || text.contains("VIP") || text.contains("会员");
     }
 
     private static int intVal(Object v, int fallback) {

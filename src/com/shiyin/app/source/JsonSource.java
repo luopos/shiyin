@@ -309,9 +309,6 @@ public final class JsonSource extends Source {
             try {
                 String local = LocalRules.play(block, chapter, playVars(chapter), headers);
                 if (local != null && local.length() > 0) return local;
-            } catch (LocalRules.PaidException paid) {
-                // 付费章节：直接给出明确提示，不要再回退到服务器（那边同样拿不到地址，只会白等）
-                throw paid;
             } catch (Exception ignored) {
                 // 落到下面的 play.url 代理兜底
             }
