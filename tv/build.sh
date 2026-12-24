@@ -77,6 +77,7 @@ done
 SHARED+=(
     "../src/com/shiyin/app/play/Player.java"
     "../src/com/shiyin/app/play/PlayerService.java"
+    "../src/com/shiyin/app/play/PlayerCardViews.java"
 )
 
 {

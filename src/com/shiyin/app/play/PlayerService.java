@@ -111,15 +111,53 @@ public class PlayerService extends Service implements Player.Listener {
         if (url.equals(coverUrl)) return;
         coverUrl = url;
         artwork = null;
+        syncWidgetArtwork(url, null);
         if (url.isEmpty()) return;
         ImgView.loadBitmap(url, new ImgView.Callback() {
             @Override public void loaded(Bitmap bitmap) {
                 if (!destroyed && url.equals(coverUrl)) {
                     artwork = bitmap;
+                    syncWidgetArtwork(url, bitmap);
                     refresh();
                 }
             }
         });
+    }
+
+    /** 桌面小部件刷新走反射：TV 包不含 phone.PlayerWidgetProvider，直接跳过。 */
+    private static Class<?> widgetProviderClass;
+    private static boolean widgetProviderResolved;
+
+    private static Class<?> widgetProviderClass() {
+        if (!widgetProviderResolved) {
+            widgetProviderResolved = true;
+            try {
+                widgetProviderClass = Class.forName("com.shiyin.app.phone.PlayerWidgetProvider");
+            } catch (Throwable missing) {
+                widgetProviderClass = null;
+            }
+        }
+        return widgetProviderClass;
+    }
+
+    private static void syncWidgetArtwork(String url, Bitmap bitmap) {
+        try {
+            Class<?> cls = widgetProviderClass();
+            if (cls != null) {
+                cls.getMethod("setArtwork", String.class, Bitmap.class).invoke(null, url, bitmap);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void pushWidget(boolean force) {
+        try {
+            Class<?> cls = widgetProviderClass();
+            if (cls != null) {
+                cls.getMethod(force ? "refreshNow" : "refresh", Context.class).invoke(null, this);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
@@ -265,10 +303,12 @@ public class PlayerService extends Service implements Player.Listener {
                 player.duration(), artwork);
         publishState();
         notifyNotification();
+        pushWidget(true);
     }
 
     private void notifyNotification() {
         if (destroyed) return;
+        pushWidget(false);
         NotificationManager manager =
                 (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
@@ -325,8 +365,32 @@ public class PlayerService extends Service implements Player.Listener {
                 .setDeleteIntent(action(this, ACTION_STOP))
                 .setSubText(status)
                 .setOngoing(playing || player.state() == Player.LOADING)
-                .setOnlyAlertOnce(true)
-                .addAction(android.R.drawable.ic_media_previous, "上一集", action(this, ACTION_PREV))
+                .setOnlyAlertOnce(true);
+
+        // 自定义实色背景播放器卡片：不套 MediaStyle，避免 ROM（尤其 MIUI）强行换成
+        // 透明媒体模板导致文字与壁纸融为一体、按钮消失。MediaSession 仍然独立维护，
+        // 锁屏、耳机与蓝牙按键控制不受影响。
+        android.widget.RemoteViews card = PlayerCardViews.build(this,
+                player.book() == null ? "拾音" : player.book().title,
+                chapter == null ? "未在播放" : chapter.title,
+                status, pauseAction, artwork,
+                content, action(this, ACTION_PREV), action(this, ACTION_TOGGLE),
+                action(this, ACTION_NEXT));
+        if (card != null) {
+            if (content != null) builder.setContentIntent(content);
+            NotiCompat.setShowWhen(builder, false);
+            NotiCompat.setColor(builder, 0xFF171B22);
+            NotiCompat.setTransportCategory(builder);
+            try {
+                builder.setCustomContentView(card);
+                builder.setCustomBigContentView(card);
+                return builder.build();
+            } catch (Throwable ignored) {
+                // 自定义视图不被接受时落回下面的标准 MediaStyle 构建。
+            }
+        }
+
+        builder.addAction(android.R.drawable.ic_media_previous, "上一集", action(this, ACTION_PREV))
                 .addAction(pauseAction ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
                         pauseAction ? "暂停" : "播放", action(this, ACTION_TOGGLE))
                 .addAction(android.R.drawable.ic_media_next, "下一集", action(this, ACTION_NEXT))
