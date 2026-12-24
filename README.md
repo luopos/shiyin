@@ -279,6 +279,108 @@
 - **通知栏播放器**：使用 App 自带的实色深色卡片（RemoteViews），不依赖系统 ROM 的透明媒体模板，文字与封面、控制按钮始终高对比可见；锁屏、耳机与蓝牙按键仍由 MediaSession 正常响应。
 - **桌面播放器小部件（仅手机版）**：长按手机桌面 → 添加小部件/窗口小工具 → 找到「拾音播放器」拖入桌面。卡片实时显示封面、书名、章节与播放进度，可直接点击上一集、播放/暂停、下一集；点卡片空白处打开播放页。进度由播放服务在播放时主动推送，未播放时不定时唤醒，省电。
 
+### 统一本地规则引擎
+
+搜索、目录、播放三类请求现在共用一套规则引擎（`LocalRules`），订阅只下发规则，App 在本机直连上游：
+
+| 场景 | 规则位置 | 说明 |
+| --- | --- | --- |
+| 搜索 | `search.rules` | JSON 点路径或 HTML CSS 选择器 |
+| 目录 | `detail.chapters.paged.rules` | 按页拉取，每页固定 50 集 |
+| 播放 | `play.rules` | 多上游降级，逐条尝试直到拿到地址 |
+
+**规则字段**：
+
+| 字段 | 说明 |
+| --- | --- |
+| `type` | `json`（默认）/ `text`（响应体就是地址）/ `html` |
+| `method` | `GET`（默认）/ `POST` |
+| `url` | 请求地址模板 |
+| `body` | POST 请求体模板（同样支持变量替换） |
+| `headers` | 请求头；值里的 `{session}` 会替换为每次请求新生成的会话 UUID |
+| `items` | JSON：结果数组的点路径 |
+| `field` / `fieldBy` | JSON：单值字段路径 / 数组中每条记录取地址的字段名 |
+| `itemSelector` | HTML：每条结果的 CSS 选择器 |
+| `total` / `hasMore` | JSON：总数与是否还有更多的字段路径 |
+| `errorKeys` | JSON：这些字段非空即视为失败（如上游自报的 `msg`） |
+| `paidAsError` | 上游提示含「收费/购买」时按付费章节处理，给出明确提示 |
+| `urlRegex` | 从响应正文用正则提取地址 |
+| `fields` | 字段映射（`id`/`title`/`author`/`narrator`/`cover`/`desc`/`duration`/`paid`/`paidAny`） |
+
+**行为**：
+
+- 规则按顺序执行，第一条返回非空结果的生效；
+- 单条规则超时上限 6 秒，某个上游挂起不会拖垮整条降级链；
+- 付费章节直接给出明确提示（所有上游结论一致时不再逐条白等）；
+- 字段映射里 `{key}` 先取条目自身的同名字段，取不到再取请求上下文（如 `bookId`）；
+- `paidAny` 是点路径数组，任一字段为真即视为付费 —— 有些接口 `listenPrice` 恒为 0 而 `payType` 非 0 才表示付费。
+
+模板变量：`{kw}`、`{page}`、`{page0}`、`{page1}`、`{pagePrefix}`、`{id}`、`{bookId}`、`{pageSize}`、`{chapterId}`、`{section}`、`{rid}`、`{session}`。
+
+示例（虚构域名，仅演示写法）：
+
+```json
+{
+  "search": {
+    "url": "https://proxy.example.com/search?kw={kw}&page={page}",
+    "items": "items",
+    "fields": { "id": "id", "title": "title" },
+    "rules": [
+      {
+        "type": "json",
+        "method": "POST",
+        "url": "https://api.example.com/v1/search",
+        "headers": { "X-Session": "{session}" },
+        "body": "{\"keyword\":\"{kw}\",\"page\":{page}}",
+        "items": "data.list",
+        "fields": { "id": "bookId", "title": "name" }
+      }
+    ]
+  },
+  "detail": {
+    "url": "https://proxy.example.com/detail?id={id}",
+    "meta": "book",
+    "chapters": {
+      "items": "chapters",
+      "paged": {
+        "url": "https://proxy.example.com/chapters?id={id}&page={page}",
+        "items": "chapters", "total": "total",
+        "rules": [
+          {
+            "type": "json",
+            "url": "https://api.example.com/book/{id}/menu?pn={page1}&size={pageSize}",
+            "items": "data.list",
+            "total": "data.total",
+            "fields": {
+              "id": "{bookId}*{secNo}",
+              "title": "chapterName",
+              "duration": "seconds",
+              "paidAny": ["price", "vipOnly"]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "play": {
+    "url": "https://proxy.example.com/play?id={chapterId}",
+    "field": "url",
+    "rules": [
+      {
+        "type": "json",
+        "url": "https://api.example.com/play/{chapterId}",
+        "items": "list",
+        "fieldBy": "path"
+      },
+      {
+        "type": "text",
+        "url": "https://cdn.example.com/{chapterId}.m4a"
+      }
+    ]
+  }
+}
+```
+
 ## 功能
 
 **浏览与搜索**

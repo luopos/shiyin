@@ -121,9 +121,10 @@ public final class JsonSource extends Source {
         JSONObject block = spec.getJSONObject("search");
         // 优先用订阅下发的本地规则直连上游（避开 Worker 的 525 / 429）；
         // 规则全部失败再回退到 Worker 代理接口。
-        if (SearchRules.hasRules(block)) {
+        JSONArray localRules = block.optJSONArray("rules");
+        if (localRules != null && localRules.length() > 0) {
             try {
-                List<Book> local = SearchRules.run(block, keyword, page, headers);
+                List<Book> local = LocalRules.search(localRules, keyword, page, headers);
                 if (!local.isEmpty()) {
                     List<Book> out = new ArrayList<>();
                     for (Book b : local) {
@@ -248,7 +249,8 @@ public final class JsonSource extends Source {
 
         String bookId = book == null ? "" : book.id;
         // 1) 本地目录规则优先：App 直连上游拉单页，不必等服务器拉整本目录
-        if (ChapterRules.hasRules(paged)) {
+        JSONArray chapterRules = paged == null ? null : paged.optJSONArray("rules");
+        if (chapterRules != null && chapterRules.length() > 0) {
             Map<String, String> urlVars = vars("id", bookId, "bookId", bookId,
                     "page", page, "page0", page, "page1", page + 1,
                     "pageNum", page + 1, "pageSize", CHAPTER_PAGE_SIZE);
@@ -257,8 +259,8 @@ public final class JsonSource extends Source {
             rawVars.put("bookId", bookId);
             rawVars.put("page", String.valueOf(page));
             try {
-                ChapterPage local = ChapterRules.run(paged, urlVars, rawVars, headers,
-                        page, CHAPTER_PAGE_SIZE);
+                ChapterPage local = LocalRules.chapters(paged, urlVars, rawVars,
+                        page, CHAPTER_PAGE_SIZE, headers);
                 if (local != null && local.chapters != null && !local.chapters.isEmpty()) {
                     local.meta = book != null ? copyBook(book) : local.meta;
                     return local;
@@ -300,6 +302,21 @@ public final class JsonSource extends Source {
     @Override public String audio(Chapter chapter) throws Exception {
         JSONObject block = spec.optJSONObject("play");
         if (block == null) throw new IOException("该订阅源未配置播放接口");
+
+        // 1) 本地播放规则优先：App 直连上游取地址，成功率与速度都优于经服务器中转
+        JSONArray playRules = block.optJSONArray("rules");
+        if (playRules != null && playRules.length() > 0) {
+            try {
+                String local = LocalRules.play(block, chapter, playVars(chapter), headers);
+                if (local != null && local.length() > 0) return local;
+            } catch (LocalRules.PaidException paid) {
+                // 付费章节：直接给出明确提示，不要再回退到服务器（那边同样拿不到地址，只会白等）
+                throw paid;
+            } catch (Exception ignored) {
+                // 落到下面的 play.url 代理兜底
+            }
+        }
+
         String url = url(block, vars("chapterId", chapter == null ? "" : chapter.id,
                 "id", chapter == null ? "" : chapter.bookId, "page", 1,
                 "page0", 0, "page1", 2, "kw", "", "cat", ""));
@@ -308,6 +325,32 @@ public final class JsonSource extends Source {
         String value = field.length() == 0 ? "" : string(root, field);
         if (value.length() == 0) throw new IOException("订阅源没有返回播放地址");
         return value;
+    }
+
+    /** 播放场景的模板变量：章节 id、书号、集号、rid。 */
+    private static Map<String, String> playVars(Chapter chapter) {
+        Map<String, String> out = new HashMap<>();
+        String cid = chapter == null || chapter.id == null ? "" : chapter.id;
+        String bookId = chapter == null || chapter.bookId == null ? "" : chapter.bookId;
+        String[] parts = splitChapterId(cid);
+        String book = parts[0].length() > 0 ? parts[0] : bookId;
+        String section = parts[1];
+        out.put("chapterId", LocalRules.enc(cid));
+        out.put("id", LocalRules.enc(book));
+        out.put("bookId", LocalRules.enc(book));
+        out.put("section", section);
+        out.put("rid", LocalRules.enc(parts[0].length() > 0 ? parts[0] : cid));
+        return out;
+    }
+
+    /** 从章节 id 拆出书号与集号：支持「书号*集号」「书号#集号」与纯数字。 */
+    private static String[] splitChapterId(String chapterId) {
+        String id = chapterId == null ? "" : chapterId.trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^(\\d+)[*#](\\d+)$").matcher(id);
+        if (m.find()) return new String[] {m.group(1), m.group(2)};
+        if (id.matches("^\\d+$")) return new String[] {id, ""};
+        return new String[] {"", ""};
     }
 
     /* ---------------- 请求与解析 ---------------- */

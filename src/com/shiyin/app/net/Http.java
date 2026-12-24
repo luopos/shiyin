@@ -100,6 +100,19 @@ public final class Http {
         return once("GET", url, headers, null, null, UA);
     }
 
+    /**
+     * 单次 POST，不重试。
+     *
+     * <p>规则降级链里每条上游只该试一次：失败就换下一条，重试会把等待拉长好几倍。
+     */
+    public static Resp postOnce(String url, String body, String contentType,
+                                Map<String, String> headers, String ua) throws IOException {
+        Map<String, String> h = headers == null
+                ? new HashMap<String, String>() : new HashMap<>(headers);
+        if (contentType != null) h.put("Content-Type", contentType);
+        return once("POST", url, h, body == null ? null : body.getBytes("UTF-8"), contentType, ua);
+    }
+
     public static Resp post(String url, String body, String contentType, Map<String, String> headers)
             throws IOException {
         Map<String, String> h = headers == null ? new HashMap<String, String>() : new HashMap<>(headers);
