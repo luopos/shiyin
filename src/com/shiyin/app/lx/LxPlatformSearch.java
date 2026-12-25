@@ -2,6 +2,7 @@ package com.shiyin.app.lx;
 
 import com.shiyin.app.model.Book;
 import com.shiyin.app.net.Http;
+import com.shiyin.app.source.Source;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -45,19 +46,62 @@ public final class LxPlatformSearch {
         return s == null ? key : s;
     }
 
+    /**
+     * 专辑（书目）搜索：每个结果是一张专辑/有声书，进入详情后按 albumId 拉取曲目目录。
+     * 这样搜索结果 → 章节目录与拾音的「书 → 多集」结构一致。
+     */
     public static List<Book> search(String platform, String keyword, int page) throws Exception {
         String kw = keyword == null ? "" : keyword.trim();
         if (kw.length() == 0) return new ArrayList<>();
         int pn = Math.max(1, page);
         switch (platform) {
-            case "kw": return searchKuwo(kw, pn);
-            case "tx": return searchQq(kw, pn);
-            case "wy": return searchNetease(kw, pn);
-            case "kg": return searchKugou(kw, pn);
-            case "mg": return searchMigu(kw, pn);
+            case "kw": return searchKuwoAlbums(kw, pn);
+            case "tx": return searchQqAlbums(kw, pn);
+            case "wy": return searchNeteaseAlbums(kw, pn);
+            case "kg": return searchKugouAlbums(kw, pn);
+            case "mg": return searchMigu(kw, pn); // 咪咕暂无公开专辑曲目接口，保留单曲
             case "xm": return searchXmAlbums(kw, pn);
             default: throw new IOException("暂不支持搜索平台：" + platform);
         }
+    }
+
+    /** 该平台是否按「专辑 → 曲目目录」组织（决定 chapterPage 是否走服务端分页）。 */
+    public static boolean albumCatalog(String platform) {
+        return "kw".equals(platform) || "tx".equals(platform) || "wy".equals(platform)
+                || "kg".equals(platform) || "xm".equals(platform);
+    }
+
+    /** 从 Book 解析专辑标识，兼容旧的 xm_album: 与新的 lx_album: 前缀。 */
+    static String albumIdOf(Book book) {
+        if (book == null) return "";
+        String u = book.bookUrl;
+        if (u != null) {
+            if (u.startsWith("lx_album:")) {
+                String[] parts = u.split(":", 3);
+                return parts.length >= 3 ? parts[2] : book.id;
+            }
+            if (u.startsWith("xm_album:")) return u.substring(9);
+            if (u.trim().startsWith("{")) {
+                try {
+                    String id = new JSONObject(u).optString("albumId", "");
+                    if (id.length() > 0) return id;
+                } catch (Throwable ignored) { }
+            }
+        }
+        return book.id;
+    }
+
+    /** 专辑搜索结果统一封装成 Book，bookUrl 记录平台与专辑 ID。 */
+    private static Book albumBook(String platform, String albumId, String title, String author,
+                                  String cover, String desc, int songNum) {
+        Book b = new Book("", albumId, title);
+        b.author = author;
+        b.narrator = author;
+        b.cover = cover == null ? "" : cover;
+        b.desc = desc == null ? "" : desc;
+        b.songNum = songNum;
+        b.bookUrl = "lx_album:" + platform + ":" + albumId;
+        return b;
     }
 
     public static String platformOf(Book book) {
@@ -65,6 +109,244 @@ public final class LxPlatformSearch {
         int p = book.source.lastIndexOf('_');
         return p < 0 ? "" : book.source.substring(p + 1);
     }
+
+    // ---------------- 专辑（书目）搜索 ----------------
+
+    private static List<Book> searchKuwoAlbums(String kw, int pn) throws Exception {
+        String url = "http://search.kuwo.cn/r.s?all=" + enc(kw)
+                + "&ft=album&itemset=web_2013&client=kt&pn=" + (pn - 1)
+                + "&rn=20&rformat=json&encoding=utf8";
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Referer", "http://www.kuwo.cn/");
+        Http.Resp r = Http.get(url, h, Http.UA);
+        if (!r.ok()) throw new IOException("酷我专辑搜索 HTTP " + r.code);
+        JSONObject root = new JSONObject(looseJson(r.text));
+        JSONArray arr = root.optJSONArray("albumlist");
+        List<Book> out = new ArrayList<>();
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String id = o.optString("albumid", o.optString("id", ""));
+            String title = clean(o.optString("name", ""));
+            if (id.length() == 0 || id.equals("0") || title.length() == 0) continue;
+            String author = clean(o.optString("artist", ""));
+            String cover = clean(o.optString("img", o.optString("hts_img", ""))).replace("http://", "https://");
+            out.add(albumBook("kw", id, title, author, cover, "", o.optInt("songnum", 0)));
+        }
+        return out;
+    }
+
+    private static List<Book> searchQqAlbums(String kw, int pn) throws Exception {
+        String url = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=" + enc(kw)
+                + "&t=8&p=" + pn + "&n=20&format=json";
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Referer", "https://y.qq.com/");
+        Http.Resp r = Http.get(url, h, Http.UA);
+        if (!r.ok()) throw new IOException("QQ 专辑搜索 HTTP " + r.code);
+        JSONObject root = new JSONObject(r.text);
+        JSONArray arr = obj(obj(root, "data"), "album").optJSONArray("list");
+        List<Book> out = new ArrayList<>();
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String mid = o.optString("albumMID", "");
+            String title = clean(o.optString("albumName", ""));
+            if (mid.length() == 0 || title.length() == 0) continue;
+            String author = clean(o.optString("singerName", ""));
+            String cover = clean(o.optString("albumPic", "")).replace("http://", "https://");
+            out.add(albumBook("tx", mid, title, author, cover, "", o.optInt("songnum", 0)));
+        }
+        return out;
+    }
+
+    private static List<Book> searchNeteaseAlbums(String kw, int pn) throws Exception {
+        String body = "s=" + enc(kw) + "&type=10&offset=" + ((pn - 1) * 20) + "&limit=20";
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Referer", "https://music.163.com/");
+        Http.Resp r = Http.post("https://music.163.com/api/cloudsearch/pc", body,
+                "application/x-www-form-urlencoded", h);
+        if (!r.ok()) throw new IOException("网易云专辑搜索 HTTP " + r.code);
+        JSONObject root = new JSONObject(r.text);
+        JSONArray arr = root.optJSONObject("result") == null ? null
+                : root.optJSONObject("result").optJSONArray("albums");
+        List<Book> out = new ArrayList<>();
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String id = String.valueOf(o.optLong("id", 0));
+            String title = clean(o.optString("name", ""));
+            if (id.equals("0") || title.length() == 0) continue;
+            String author = singers(o.optJSONArray("artists"));
+            String cover = clean(o.optString("picUrl", "")).replace("http://", "https://");
+            out.add(albumBook("wy", id, title, author, cover, "", o.optInt("size", 0)));
+        }
+        return out;
+    }
+
+    private static List<Book> searchKugouAlbums(String kw, int pn) throws Exception {
+        String url = "http://mobilecdnbj.kugou.com/api/v3/search/album?format=json&keyword="
+                + enc(kw) + "&page=" + pn + "&pagesize=20";
+        Http.Resp r = Http.get(url, null, Http.UA);
+        if (!r.ok()) throw new IOException("酷狗专辑搜索 HTTP " + r.code);
+        JSONArray arr = obj(new JSONObject(r.text), "data").optJSONArray("info");
+        List<Book> out = new ArrayList<>();
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String id = o.optString("albumid", "");
+            String title = clean(o.optString("albumname", ""));
+            if (id.length() == 0 || title.length() == 0) continue;
+            String author = clean(o.optString("singername", ""));
+            String cover = clean(o.optString("imgurl", ""))
+                    .replace("{size}", "400").replace("http://", "https://");
+            out.add(albumBook("kg", id, title, author, cover, "", o.optInt("songcount", 0)));
+        }
+        return out;
+    }
+
+    /**
+     * 专辑曲目目录：返回该专辑每首曲目的 musicInfo（带 musicUrl 所需的 rid/songmid/hash 等）。
+     * 统一交给 LxPlatformSource.chapterPage 生成 Chapter 列表。
+     */
+    static List<ChapterTrack> albumTracks(String platform, String albumId, int page, String albumTitle) throws Exception {
+        int pn = Math.max(0, page);
+        switch (platform) {
+            case "kw": return kuwoAlbumTracks(albumId, pn, albumTitle);
+            case "tx": return qqAlbumTracks(albumId, pn, albumTitle);
+            case "wy": return neteaseAlbumTracks(albumId, pn, albumTitle);
+            case "kg": return kugouAlbumTracks(albumId, pn, albumTitle);
+            default: throw new IOException("该平台无专辑目录接口：" + platform);
+        }
+    }
+
+    private static List<ChapterTrack> kuwoAlbumTracks(String id, int page, String albumTitle) throws Exception {
+        String url = "http://search.kuwo.cn/r.s?stype=albuminfo&albumid=" + enc(id)
+                + "&pn=" + (page * 50) + "&rn=50&rformat=json&encoding=utf8";
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Referer", "http://www.kuwo.cn/");
+        Http.Resp r = Http.get(url, h, Http.UA);
+        if (!r.ok()) throw new IOException("酷我专辑目录 HTTP " + r.code);
+        JSONObject root = new JSONObject(looseJson(r.text));
+        JSONArray arr = root.optJSONArray("musiclist");
+        String album = clean(root.optString("name", albumTitle));
+        int total = root.optInt("songnum", arr == null ? 0 : arr.length());
+        List<ChapterTrack> out = new ArrayList<>();
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String rid = clean(o.optString("musicrid", o.optString("id", "")));
+            String title = clean(o.optString("songname", o.optString("name", "")));
+            if (rid.length() == 0 || title.length() == 0) continue;
+            String singer = clean(o.optString("artist", ""));
+            int duration = parseInt(o.optString("duration", "0"));
+            JSONObject mi = baseInfo("kw", rid, title, singer, album, duration);
+            mi.put("rid", rid);
+            JSONObject types = new JSONObject();
+            types.put("128k", new JSONObject().put("hash", rid));
+            mi.put("_types", types);
+            out.add(new ChapterTrack(rid, title, duration, false, mi.toString(), total));
+        }
+        return out;
+    }
+
+    private static List<ChapterTrack> qqAlbumTracks(String mid, int page, String albumTitle) throws Exception {
+        String url = "https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg?albummid="
+                + enc(mid) + "&format=json";
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Referer", "https://y.qq.com/");
+        Http.Resp r = Http.get(url, h, Http.UA);
+        if (!r.ok()) throw new IOException("QQ 专辑目录 HTTP " + r.code);
+        JSONObject data = obj(new JSONObject(r.text), "data");
+        JSONArray arr = data.optJSONArray("list");
+        String album = clean(data.optString("albumname", albumTitle));
+        int total = arr == null ? 0 : arr.length();
+        List<ChapterTrack> out = new ArrayList<>();
+        int from = page * Source.CHAPTER_PAGE_SIZE;
+        for (int i = from; arr != null && i < arr.length() && i < from + Source.CHAPTER_PAGE_SIZE; i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String songmid = o.optString("songmid", "");
+            String title = clean(o.optString("songname", ""));
+            if (songmid.length() == 0 || title.length() == 0) continue;
+            String singer = singers(o.optJSONArray("singer"));
+            String mediaMid = o.optString("strMediaMid", o.optString("media_mid", songmid));
+            JSONObject mi = baseInfo("tx", songmid, title, singer, album, o.optInt("interval", 0));
+            mi.put("songId", o.optLong("songid", 0));
+            mi.put("strMediaMid", mediaMid);
+            mi.put("mediaMid", mediaMid);
+            mi.put("albumMid", mid);
+            out.add(new ChapterTrack(songmid, title, o.optInt("interval", 0), false, mi.toString(), total));
+        }
+        return out;
+    }
+
+    private static List<ChapterTrack> neteaseAlbumTracks(String id, int page, String albumTitle) throws Exception {
+        String url = "https://music.163.com/api/v1/album/" + enc(id);
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Referer", "https://music.163.com/");
+        Http.Resp r = Http.get(url, h, Http.UA);
+        if (!r.ok()) throw new IOException("网易云专辑目录 HTTP " + r.code);
+        JSONObject root = new JSONObject(r.text);
+        JSONArray arr = root.optJSONArray("songs");
+        String album = obj(root, "album").optString("name", albumTitle);
+        int total = arr == null ? 0 : arr.length();
+        List<ChapterTrack> out = new ArrayList<>();
+        int from = page * Source.CHAPTER_PAGE_SIZE;
+        for (int i = from; arr != null && i < arr.length() && i < from + Source.CHAPTER_PAGE_SIZE; i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String sid = String.valueOf(o.optLong("id", 0));
+            String title = clean(o.optString("name", ""));
+            if (sid.equals("0") || title.length() == 0) continue;
+            String singer = singers(o.optJSONArray("ar"));
+            JSONObject mi = baseInfo("wy", sid, title, singer, album, o.optInt("dt", 0) / 1000);
+            mi.put("songId", o.optLong("id", 0));
+            mi.put("copyrightId", sid);
+            out.add(new ChapterTrack(sid, title, o.optInt("dt", 0) / 1000, false, mi.toString(), total));
+        }
+        return out;
+    }
+
+    private static List<ChapterTrack> kugouAlbumTracks(String id, int page, String albumTitle) throws Exception {
+        String url = "http://mobilecdnbj.kugou.com/api/v3/album/song?albumid=" + enc(id)
+                + "&page=" + (page + 1) + "&pagesize=50&format=json";
+        Http.Resp r = Http.get(url, null, Http.UA);
+        if (!r.ok()) throw new IOException("酷狗专辑目录 HTTP " + r.code);
+        JSONObject data = obj(new JSONObject(r.text), "data");
+        JSONArray arr = data.optJSONArray("info");
+        int total = data.optInt("total", arr == null ? 0 : arr.length());
+        List<ChapterTrack> out = new ArrayList<>();
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String hash = o.optString("hash", "");
+            String title = clean(o.optString("songname", ""));
+            String singer = clean(o.optString("singername", ""));
+            String filename = clean(o.optString("filename", ""));
+            if (title.length() == 0) {
+                int dash = filename.indexOf(" - ");
+                if (dash > 0) {
+                    if (singer.length() == 0) singer = clean(filename.substring(0, dash));
+                    title = clean(filename.substring(dash + 3));
+                } else {
+                    title = filename;
+                }
+            }
+            if (hash.length() == 0 || title.length() == 0) continue;
+            JSONObject mi = baseInfo("kg", hash, title, singer, albumTitle, o.optInt("duration", 0));
+            mi.put("hash", hash);
+            JSONObject types = new JSONObject();
+            types.put("128k", new JSONObject().put("hash", hash));
+            if (o.optString("sqhash", "").length() > 0) {
+                types.put("flac", new JSONObject().put("hash", o.optString("sqhash")));
+            }
+            mi.put("_types", types);
+            out.add(new ChapterTrack(hash, title, o.optInt("duration", 0), false, mi.toString(), total));
+        }
+        return out;
+    }
+
+    // ---------------- 保留的原单曲搜索（咪咕兜底） ----------------
 
     private static List<Book> searchKuwo(String kw, int pn) throws Exception {
         String url = "http://search.kuwo.cn/r.s?all=" + enc(kw)
@@ -281,7 +563,7 @@ public final class LxPlatformSearch {
         return out;
     }
 
-    static ChapterTrack parseXmTrack(JSONObject o, String albumId, String albumTitle) throws Exception {
+    static ChapterTrack parseXmTrack(JSONObject o, String albumId, String albumTitle, int total) throws Exception {
         String id = String.valueOf(o.optLong("trackId", 0));
         String title = clean(o.optString("title", ""));
         String singer = clean(o.optString("anchorName", ""));
@@ -289,22 +571,22 @@ public final class LxPlatformSearch {
         JSONObject mi = baseInfo("xm", id, title, singer, albumTitle, duration);
         mi.put("trackId", Long.parseLong(id));
         mi.put("albumId", Long.parseLong(albumId));
-        return new ChapterTrack(id, title, duration, o.optBoolean("isPaid", false), mi.toString());
+        return new ChapterTrack(id, title, duration, o.optBoolean("isPaid", false), mi.toString(), total);
     }
 
     static final class ChapterTrack {
         final String id, title, info;
         final int duration;
         final boolean paid;
-        ChapterTrack(String id, String title, int duration, boolean paid, String info) {
+        final int total;
+        ChapterTrack(String id, String title, int duration, boolean paid, String info, int total) {
             this.id = id; this.title = title; this.duration = duration;
-            this.paid = paid; this.info = info;
+            this.paid = paid; this.info = info; this.total = total;
         }
     }
 
-    static String albumIdOf(Book book) {
-        if (book == null || book.bookUrl == null) return book == null ? "" : book.id;
-        return book.bookUrl.startsWith("xm_album:") ? book.bookUrl.substring(9) : book.id;
+    static int parseInt(String s) {
+        try { return Integer.parseInt(s.trim()); } catch (Throwable t) { return 0; }
     }
 
     private static JSONObject baseInfo(String source, String id, String name, String singer,

@@ -43,7 +43,7 @@ final class LxPlatformSource extends Source {
     }
 
     @Override public Detail detail(Book book, boolean withEpisodes) throws Exception {
-        if ("xm".equals(platform)) {
+        if (LxPlatformSearch.albumCatalog(platform)) {
             ChapterPage p = chapterPage(book, 0);
             return new Detail(book, p.chapters);
         }
@@ -56,11 +56,34 @@ final class LxPlatformSource extends Source {
         ChapterPage out = new ChapterPage();
         out.meta = book;
         out.page = page;
-        if (!"xm".equals(platform)) {
+        if (!LxPlatformSearch.albumCatalog(platform)) {
             out.chapters.add(singleChapter(book));
             out.total = 1;
             out.hasMore = false;
             out.networkPaged = false;
+            return out;
+        }
+        if (!"xm".equals(platform)) {
+            String albumId = LxPlatformSearch.albumIdOf(book);
+            String albumTitle = book == null ? "" : book.title;
+            List<LxPlatformSearch.ChapterTrack> tracks =
+                    LxPlatformSearch.albumTracks(platform, albumId, page, albumTitle);
+            int total = tracks.isEmpty() ? 0 : tracks.get(0).total;
+            for (int i = 0; i < tracks.size(); i++) {
+                LxPlatformSearch.ChapterTrack ct = tracks.get(i);
+                Chapter ch = new Chapter(ct.title, ct.info);
+                ch.id = ct.id;
+                ch.bookId = albumId;
+                ch.index = (page * Source.CHAPTER_PAGE_SIZE) + i;
+                ch.duration = ct.duration;
+                ch.paid = ct.paid;
+                out.chapters.add(ch);
+            }
+            if (total <= 0) total = page * Source.CHAPTER_PAGE_SIZE + out.chapters.size();
+            out.total = total;
+            out.hasMore = (page * Source.CHAPTER_PAGE_SIZE + out.chapters.size()) < total
+                    || out.chapters.size() >= Source.CHAPTER_PAGE_SIZE;
+            out.networkPaged = true;
             return out;
         }
         String albumId = LxPlatformSearch.albumIdOf(book);
@@ -94,7 +117,7 @@ final class LxPlatformSource extends Source {
         for (int i = 0; tracks != null && i < tracks.length(); i++) {
             JSONObject t = tracks.optJSONObject(i);
             if (t == null) continue;
-            LxPlatformSearch.ChapterTrack ct = LxPlatformSearch.parseXmTrack(t, albumId, albumTitle);
+            LxPlatformSearch.ChapterTrack ct = LxPlatformSearch.parseXmTrack(t, albumId, albumTitle, total);
             if (ct.id.equals("0")) continue;
             Chapter ch = new Chapter(ct.title, ct.info);
             ch.id = ct.id;
