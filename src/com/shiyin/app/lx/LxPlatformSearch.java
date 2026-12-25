@@ -86,9 +86,8 @@ public final class LxPlatformSearch {
     }
 
     /**
-     * 精准搜索：按标题与关键词的相关性打分排序，过滤「影视原声/主题曲/插曲」等噪音，
-     * 并把多集有声书（songNum 大）优先。音乐平台模糊搜索会把同名歌曲、原声带排在前面，
-     * 这里按书名意图重新排序，减少翻找。
+     * 精准搜索：只按书名匹配（标题必须包含关键词），过滤「影视原声/主题曲/插曲」等噪音，
+     * 再把完全同名、前缀命中、多集有声书（songNum 大）排在前面，减少翻找。
      */
     static List<Book> precise(String kw, List<Book> raw) {
         if (raw == null || raw.isEmpty()) return raw == null ? new ArrayList<>() : raw;
@@ -96,28 +95,16 @@ public final class LxPlatformSearch {
         List<Scored> list = new ArrayList<>();
         for (Book b : raw) {
             String title = norm(b.title);
-            String author = norm(b.author);
-            int score = 0;
+            // 只匹配书名：作者名命中不再放行，标题不含完整关键词的也不要。
+            if (k.length() == 0 || !title.contains(k)) continue;
+            int score;
             if (title.equals(k)) score = 1000;
             else if (title.startsWith(k)) score = 800 - Math.min(title.length() - k.length(), 200);
-            else if (title.contains(k)) score = 600 - Math.min(title.indexOf(k) * 4, 200);
-            else if (k.length() >= 2 && title.length() >= 2 && title.indexOf(k.charAt(0)) >= 0) {
-                // 关键词首字命中且作者或标题有较高重合
-                int overlap = 0;
-                for (int i = 0; i < k.length() && i < title.length(); i++) {
-                    if (title.charAt(i) == k.charAt(i)) overlap++;
-                }
-                score = overlap * 40;
-            }
-            if (author.contains(k)) score += 60;
+            else score = 600 - Math.min(title.indexOf(k) * 4, 200);
             // 精准模式：过滤「原声带/主题曲/插曲/伴奏」等音乐噪音（关掉开关可看全部）
             if (isNoise(title)) continue;
             // 多集有声书优先
             if (b.songNum >= 8) score += Math.min(b.songNum, 200) / 4;
-            // 标题/作者完全不含关键词，且不是多集有声书的，直接过滤
-            boolean matched = title.contains(k) || author.contains(k)
-                    || (k.length() >= 2 && score >= 120);
-            if (!matched && b.songNum < 8) continue;
             list.add(new Scored(b, score));
         }
         Collections.sort(list, (a, b) -> {

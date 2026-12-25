@@ -1179,34 +1179,45 @@ public class TvMainActivity extends Activity {
                     }
                 }));
 
-        body.addView(TvWidgets.sectionTitle(this, "内容源", null, null));
-        List<Source> installed = Sources.all();
+        body.addView(TvWidgets.sectionTitle(this, "内容源（点条目可检测/屏蔽/恢复）", null, null));
+        com.shiyin.app.source.SourceHealth.init(this);
+        List<Source> installed = Sources.installed();
         if (installed.isEmpty()) {
-            body.addView(TvWidgets.hint(this, "还没有内容源。添加在线订阅后，首页、分类和书架才会有内容。\n"
-                    + "本应用不内置任何源，内容由你添加的订阅提供。"));
+            body.addView(TvWidgets.hint(this, "还没有内容源。添加订阅 JSON 或洛雪 .js 音源后，首页、分类和书架才会有内容。"));
         } else {
             for (Source source : installed) {
-                body.addView(TvWidgets.infoRow(this, source.name(),
-                        (source.desc().length() > 0 ? source.desc() + " · " : "") + "订阅源 " + source.id()));
+                final Source s = source;
+                boolean blocked = com.shiyin.app.source.SourceHealth.isBlocked(s.id());
+                body.addView(TvWidgets.actionRow(this,
+                        s.name() + (blocked ? " · 已屏蔽" : (s.id().startsWith("lx_") ? " · 洛雪渠道" : "")),
+                        blocked ? "已屏蔽：" + com.shiyin.app.source.SourceHealth.reason(s.id())
+                                : s.desc(),
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) { showTvSourceActions(s); }
+                        }));
             }
         }
-        body.addView(TvWidgets.actionRow(this, "添加订阅", "粘贴 sources.json 地址",
+        body.addView(TvWidgets.actionRow(this, "添加订阅", "粘贴订阅 JSON 或 洛雪 .js 地址",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         promptAddSubscription();
                     }
                 }));
+        body.addView(TvWidgets.actionRow(this, "定时源测试", healthSummaryTv(),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showTvHealthSettings(); }
+                }));
 
-        List<String> subs = Subscriptions.urls();
+        List<Subscriptions.ManageEntry> subs = Subscriptions.manageEntries();
         if (!subs.isEmpty()) {
-            body.addView(TvWidgets.sectionTitle(this, "已添加的订阅", null, null));
-            for (final String url : subs) {
-                body.addView(TvWidgets.actionRow(this, url, Subscriptions.cacheAge(url),
+            body.addView(TvWidgets.sectionTitle(this, "已添加的订阅（含洛雪脚本）", null, null));
+            for (final Subscriptions.ManageEntry e : subs) {
+                body.addView(TvWidgets.actionRow(this, e.label, e.sub.replace("\n", " · "),
                         new View.OnClickListener() {
                             @Override
                             public void onClick(View v) {
-                                showSubscriptionActions(url);
+                                showSubscriptionActions(e);
                             }
                         }));
             }
@@ -1257,7 +1268,7 @@ public class TvMainActivity extends Activity {
     private void promptAddSubscription() {
         final EditText input = new EditText(this);
         input.setSingleLine(true);
-        input.setHint("https://…/sources.json");
+        input.setHint("https://…/sources.json 或 洛雪 .js");
         input.setHintTextColor(Ui.DIM2);
         input.setTextColor(Ui.TEXT);
         input.setTextSize(16f);
@@ -1325,19 +1336,18 @@ public class TvMainActivity extends Activity {
 
     private void installSubscription(final String url) {
         Ui.toast(this, "正在下载订阅…");
-        Bg.run(new Callable<Integer>() {
+        Bg.run(new Callable<String>() {
             @Override
-            public Integer call() throws Exception {
-                Subscriptions.install(url);
-                return Sources.all().size();
+            public String call() throws Exception {
+                return Subscriptions.installAuto(url);
             }
-        }, new Bg.Cb<Integer>() {
+        }, new Bg.Cb<String>() {
             @Override
-            public void ok(Integer count) {
+            public void ok(String msg) {
                 if (isFinishing()) return;
                 Prefs.expireHome();
                 homePage = null;
-                Ui.toast(TvMainActivity.this, "订阅已添加，共 " + count + " 个源");
+                Ui.toast(TvMainActivity.this, msg + "，现共 " + Sources.installed().size() + " 个源");
                 showMine();
             }
 
@@ -1353,44 +1363,39 @@ public class TvMainActivity extends Activity {
         });
     }
 
-    private void showSubscriptionActions(final String url) {
-        new AlertDialog.Builder(this)
-                .setTitle(url)
-                .setItems(new String[]{"立即刷新", "删除这个订阅"}, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) refreshSubscription(url);
-                        else confirmRemoveSubscription(url);
+    private void showSubscriptionActions(final Subscriptions.ManageEntry e) {
+        tvActionDialog(e.label, e.sub.replace("\n", " · "),
+                new String[]{"立即刷新", "删除这个订阅"}, new TvPick() {
+                    @Override public void onPick(int which) {
+                        if (which == 0) refreshEntry(e);
+                        else confirmRemoveEntry(e);
                     }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                });
     }
 
-    private void refreshSubscription(final String url) {
+    private void refreshEntry(final Subscriptions.ManageEntry e) {
         Ui.toast(this, "正在刷新…");
-        Bg.run(new Callable<Integer>() {
+        Bg.run(new Callable<String>() {
             @Override
-            public Integer call() throws Exception {
-                Subscriptions.install(url);
-                return Sources.all().size();
+            public String call() throws Exception {
+                return Subscriptions.refreshEntry(e);
             }
-        }, new Bg.Cb<Integer>() {
+        }, new Bg.Cb<String>() {
             @Override
-            public void ok(Integer count) {
+            public void ok(String msg) {
                 if (isFinishing()) return;
                 Prefs.expireHome();
                 homePage = null;
-                Ui.toast(TvMainActivity.this, "已刷新，共 " + count + " 个源");
+                Ui.toast(TvMainActivity.this, msg);
                 showMine();
             }
 
             @Override
-            public void fail(Exception e) {
+            public void fail(Exception e2) {
                 if (isFinishing()) return;
                 new AlertDialog.Builder(TvMainActivity.this)
                         .setTitle("刷新失败")
-                        .setMessage(messageOf(e))
+                        .setMessage(messageOf(e2))
                         .setPositiveButton("知道了", null)
                         .show();
             }
@@ -1398,7 +1403,7 @@ public class TvMainActivity extends Activity {
     }
 
     private void refreshAllSubscriptions() {
-        if (Subscriptions.urls().isEmpty()) {
+        if (Subscriptions.manageEntries().isEmpty()) {
             Ui.toast(this, "还没有订阅");
             return;
         }
@@ -1434,22 +1439,168 @@ public class TvMainActivity extends Activity {
         });
     }
 
-    private void confirmRemoveSubscription(final String url) {
+    private void confirmRemoveEntry(final Subscriptions.ManageEntry e) {
         new AlertDialog.Builder(this)
-                .setTitle("删除这个订阅？")
-                .setMessage(url + "\n\n该订阅提供的内容源会一起移除，书架里的书将无法继续播放。")
+                .setTitle("删除这个来源？")
+                .setMessage(e.label + "\n" + e.sub
+                        + "\n\n该订阅提供的内容源会一起移除，书架里的书将无法继续播放。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("删除", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        Subscriptions.remove(url);
-                        Prefs.expireHome();
-                        homePage = null;
-                        Ui.toast(TvMainActivity.this, "已删除");
-                        showMine();
+                        Bg.run(new Callable<Boolean>() {
+                            @Override public Boolean call() throws Exception {
+                                Subscriptions.removeEntry(e);
+                                return true;
+                            }
+                        }, new Bg.Cb<Boolean>() {
+                            @Override public void ok(Boolean v) {
+                                Prefs.expireHome();
+                                homePage = null;
+                                Ui.toast(TvMainActivity.this, "已删除");
+                                showMine();
+                            }
+                            @Override public void fail(Exception ex) {
+                                Ui.toast(TvMainActivity.this, messageOf(ex));
+                            }
+                        });
                     }
                 })
                 .show();
+    }
+
+    private String healthSummaryTv() {
+        com.shiyin.app.source.SourceHealth.init(this);
+        String auto = com.shiyin.app.source.SourceHealth.autoEnabled()
+                ? "每 " + com.shiyin.app.source.SourceHealth.intervalLabel(
+                        com.shiyin.app.source.SourceHealth.intervalMs()) + " 自动测" : "已关闭";
+        String last = com.shiyin.app.source.SourceHealth.lastSummary();
+        return last.length() > 0 ? auto + " · " + last : auto;
+    }
+
+    private void showTvSourceActions(final Source s) {
+        final boolean blocked = com.shiyin.app.source.SourceHealth.isBlocked(s.id());
+        tvActionDialog(s.name(),
+                blocked ? "已屏蔽：" + com.shiyin.app.source.SourceHealth.reason(s.id()) : "当前未屏蔽",
+                new String[]{"立即测试这个源", blocked ? "恢复" : "屏蔽"}, new TvPick() {
+                    @Override public void onPick(int which) {
+                        if (which == 0) runTvSingleTest(s);
+                        else if (blocked) {
+                            com.shiyin.app.source.SourceHealth.restore(s.id());
+                            showMine();
+                        } else {
+                            com.shiyin.app.source.SourceHealth.blockManual(s.id());
+                            showMine();
+                        }
+                    }
+                });
+    }
+
+    private void runTvSingleTest(final Source s) {
+        Ui.toast(this, "正在测试「" + s.name() + "」…");
+        Bg.run(new Callable<com.shiyin.app.source.SourceHealth.Result>() {
+            @Override public com.shiyin.app.source.SourceHealth.Result call() {
+                return com.shiyin.app.source.SourceHealth.testOne(s);
+            }
+        }, new Bg.Cb<com.shiyin.app.source.SourceHealth.Result>() {
+            @Override public void ok(com.shiyin.app.source.SourceHealth.Result r) {
+                if (isFinishing()) return;
+                showMine();
+                new AlertDialog.Builder(TvMainActivity.this).setTitle("测试结果")
+                        .setMessage(r.toString()).setPositiveButton("知道了", null).show();
+            }
+            @Override public void fail(Exception e) {
+                Ui.toast(TvMainActivity.this, messageOf(e));
+            }
+        });
+    }
+
+    private void showTvHealthSettings() {
+        com.shiyin.app.source.SourceHealth.init(this);
+        final boolean auto = com.shiyin.app.source.SourceHealth.autoEnabled();
+        long interval = com.shiyin.app.source.SourceHealth.intervalMs();
+        int blocked = com.shiyin.app.source.SourceHealth.blockedCount();
+        String[] items = {
+                auto ? "关闭定时自动测试" : "开启定时自动测试",
+                "切换检测周期（当前每 " + com.shiyin.app.source.SourceHealth.intervalLabel(interval) + "）",
+                "立即检测全部源",
+                "恢复全部被屏蔽的源（" + blocked + " 个）"
+        };
+        tvActionDialog("播放源定时测试",
+                "测不通的自动屏蔽，后续测通会自动恢复；可手动屏蔽或恢复。",
+                items, new TvPick() {
+                    @Override public void onPick(int which) {
+                        if (which == 0) {
+                            com.shiyin.app.source.SourceHealth.setAutoEnabled(!auto);
+                            com.shiyin.app.source.SourceHealth.schedule(TvMainActivity.this);
+                            showMine();
+                        } else if (which == 1) {
+                            long[] choices = com.shiyin.app.source.SourceHealth.INTERVAL_CHOICES_MS;
+                            long next = choices[0];
+                            for (long c : choices) if (interval < c) { next = c; break; }
+                            com.shiyin.app.source.SourceHealth.setIntervalMs(next);
+                            com.shiyin.app.source.SourceHealth.schedule(TvMainActivity.this);
+                            showMine();
+                        } else if (which == 2) {
+                            Ui.toast(TvMainActivity.this, "正在检测全部源…");
+                            Bg.run(new Callable<List<com.shiyin.app.source.SourceHealth.Result>>() {
+                                @Override public List<com.shiyin.app.source.SourceHealth.Result> call() {
+                                    return com.shiyin.app.source.SourceHealth.runManual();
+                                }
+                            }, new Bg.Cb<List<com.shiyin.app.source.SourceHealth.Result>>() {
+                                @Override public void ok(List<com.shiyin.app.source.SourceHealth.Result> list) {
+                                    if (isFinishing()) return;
+                                    showMine();
+                                    StringBuilder sb = new StringBuilder();
+                                    for (com.shiyin.app.source.SourceHealth.Result r : list) {
+                                        sb.append(r.toString()).append('\n');
+                                    }
+                                    new AlertDialog.Builder(TvMainActivity.this).setTitle("检测结果")
+                                            .setMessage(sb.length() == 0 ? "没有源" : sb.toString().trim())
+                                            .setPositiveButton("知道了", null).show();
+                                }
+                                @Override public void fail(Exception e) {
+                                    Ui.toast(TvMainActivity.this, messageOf(e));
+                                }
+                            });
+                        } else {
+                            com.shiyin.app.source.SourceHealth.restoreAll();
+                            showMine();
+                        }
+                    }
+                });
+    }
+
+    private interface TvPick { void onPick(int which); }
+
+    /** TV 下同样避免 setMessage + setItems 列表不渲染；用可聚焦的 actionRow 方便遥控器操作。 */
+    private void tvActionDialog(String title, String message, String[] labels, final TvPick pick) {
+        LinearLayout box = TvWidgets.vbox(this);
+        if (message != null && message.length() > 0) {
+            TextView m = Ui.text(this, message, 14f, Ui.DIM);
+            m.setPadding(Ui.dp(this, 22), Ui.dp(this, 4), Ui.dp(this, 22), Ui.dp(this, 10));
+            box.addView(m);
+        }
+        final AlertDialog[] holder = new AlertDialog[1];
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            View row = TvWidgets.actionRow(this, labels[i], "", new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    holder[0].dismiss();
+                    pick.onPick(index);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 4));
+            box.addView(row, lp);
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setView(sv)
+                .setNegativeButton("关闭", null).create();
+        holder[0] = d;
+        d.show();
     }
 
     private void openNotificationSettings() {

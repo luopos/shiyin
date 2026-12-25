@@ -50,6 +50,7 @@ public class SearchActivity extends Activity {
     private BookAdapter adapter;
 
     private final List<Source> pool = new ArrayList<>();
+    private List<String> activeSourceOrder = new ArrayList<>();
     private String selected = "__all__";
     private int searchGeneration;
 
@@ -376,6 +377,7 @@ public class SearchActivity extends Activity {
         // 立刻给「在动」的信号，等第一个分类回来之前也不会像卡死
         showProgress(0, 0, kid ? "正在准备儿童分类" : "正在搜索");
 
+        activeSourceOrder = com.shiyin.app.source.SearchMatch.idsOf(targets);
         final List<Book> merged = Collections.synchronizedList(new ArrayList<Book>());
         final int total = targets.size();
         // 进度用「已完成源数 × 100 + 当前源页进度」折算成统一刻度，
@@ -440,7 +442,7 @@ public class SearchActivity extends Activity {
                                             }
                                             merged.clear();
                                             merged.addAll(snapshot);
-                                            adapter.set(new ArrayList<Book>(merged));
+                                            adapter.set(viewOf(merged));
                                             curDone[0] = d;
                                             curTotal[0] = pg;
                                             pushProgress(doneSources[0], totalSources, d, pg,
@@ -523,9 +525,16 @@ public class SearchActivity extends Activity {
         });
     }
 
+    /** 统一视图：青少年过滤 + 只按书名匹配 + 源优先级（源1/源2/源3 在前）。 */
+    private List<Book> viewOf(List<Book> merged) {
+        List<Book> filtered = KidMode.filterSearchResults(new ArrayList<>(merged));
+        filtered = com.shiyin.app.source.SearchMatch.filterTitle(activeKeyword, filtered);
+        return com.shiyin.app.source.SearchMatch.sortBySourceOrder(filtered, activeSourceOrder);
+    }
+
     /** 青少年模式收尾：0 命中必须有明确反馈，并区分「没匹配」与「请求失败」。 */
     private void kidFinish(String kw, List<Book> merged, int done, int total, boolean anyError) {
-        List<Book> view = KidMode.filterSearchResults(new ArrayList<>(merged));
+        List<Book> view = viewOf(merged);
         adapter.set(view);
         if (done < total) {
             pushProgress(done, total, 0, 0, view.size() + " 本");
@@ -546,7 +555,7 @@ public class SearchActivity extends Activity {
     }
 
     private void flush(String kw, List<Book> merged, int done, int total) {
-        List<Book> view = KidMode.filterSearchResults(new ArrayList<>(merged));
+        List<Book> view = viewOf(merged);
         if (nextPage != null) {
             nextPage.setVisibility(done >= total && view.size() >= 10 ? View.VISIBLE : View.GONE);
             nextPage.setText("第 " + searchPage + " 页 · 显示 " + view.size() + " 条　点击加载下一页");

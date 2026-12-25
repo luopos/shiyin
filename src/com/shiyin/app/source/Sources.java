@@ -14,40 +14,29 @@ import java.util.Set;
  *
  * <p>公开版不内置任何内容源：源全部来自用户自己添加的在线订阅
  * （见 {@link Subscriptions}），避免把第三方内容接口随安装包一起分发。
- * 需要内置源时，在本地取消下面四行注释并自行确认授权。
+ *
+ * <p>所有源始终按「订阅源（源1/源2/源3）在前、洛雪本地渠道在后」排序；被测试屏蔽的源
+ * 不会出现在 {@link #all()} / {@link #searchable()}（首页、分类、搜索都不用它），
+ * 设置页用 {@link #installed()} 看全部源（含被屏蔽的）以便恢复。
  */
 public final class Sources {
 
     private static final Map<String, Source> MAP = new LinkedHashMap<>();
-    /** 订阅来源的 id，刷新/删除订阅时只清理这些，不动其它注入的源。 */
     private static final Set<String> SUBSCRIBED = new LinkedHashSet<>();
-    /** App 本地导入的音源入口（如洛雪脚本适配器），不随在线订阅刷新或删除。 */
     private static final Set<String> LOCAL = new LinkedHashSet<>();
-
-    static {
-        // 版权考虑：以下四个内置源在公开版停用。
-        // reg(new LrtsSource());
-        // reg(new KuwoSource());
-        // reg(new TingyouSource());
-        // reg(new PodcastSource());
-    }
 
     private Sources() {
     }
 
-    private static void reg(Source s) {
-        MAP.put(s.id(), s);
-    }
-
-    /** 用订阅结果替换所有订阅源；同 id 覆盖，先移除旧的订阅源。 */
+    /** 用订阅结果替换所有订阅源；同 id 覆盖，并始终排在本地渠道之前。 */
     public static synchronized void setSubscriptions(List<Source> sources) {
         for (String id : new ArrayList<>(SUBSCRIBED)) MAP.remove(id);
         SUBSCRIBED.clear();
         if (sources == null) return;
         for (Source s : sources) {
             if (s == null) continue;
-            MAP.put(s.id(), s);
             SUBSCRIBED.add(s.id());
+            MAP.put(s.id(), s);
         }
     }
 
@@ -58,31 +47,53 @@ public final class Sources {
         if (sources == null) return;
         for (Source s : sources) {
             if (s == null) continue;
-            MAP.put(s.id(), s);
             LOCAL.add(s.id());
+            MAP.put(s.id(), s);
         }
     }
 
-    public static synchronized List<Source> all() {
-        return new ArrayList<>(MAP.values());
+    private static List<Source> rawOrdered() {
+        List<Source> out = new ArrayList<>();
+        for (String id : SUBSCRIBED) { Source s = MAP.get(id); if (s != null) out.add(s); }
+        for (String id : LOCAL) {
+            if (SUBSCRIBED.contains(id)) continue;
+            Source s = MAP.get(id);
+            if (s != null) out.add(s);
+        }
+        for (Source s : MAP.values()) if (!out.contains(s)) out.add(s);
+        return out;
     }
 
-    /** 没有注册的源返回 null，调用方必须处理。 */
+    /** 已安装的订阅源 + 本地渠道（含被屏蔽的，按优先级排序）。 */
+    public static synchronized List<Source> installed() {
+        return rawOrdered();
+    }
+
+    /** 未屏蔽的内容源。 */
+    public static synchronized List<Source> all() {
+        List<Source> out = new ArrayList<>();
+        for (Source s : rawOrdered()) if (!SourceHealth.isBlocked(s.id())) out.add(s);
+        return out;
+    }
+
+    /** 没有注册的源返回 null（即使被屏蔽也能查到，供已缓存的书名解析来源名）。 */
     public static synchronized Source byId(String id) {
         return id == null ? null : MAP.get(id);
     }
 
     public static synchronized Source forBook(Book b) {
-        return b == null ? null : MAP.get(b.source);
+        return b == null ? null : byId(b.source);
     }
 
+    /** 未屏蔽的内容源为空时视为没有可用内容源。 */
     public static synchronized boolean isEmpty() {
-        return MAP.isEmpty();
+        return all().isEmpty();
     }
 
+    /** 未屏蔽且可搜索的源。 */
     public static synchronized List<Source> searchable() {
         List<Source> out = new ArrayList<>();
-        for (Source s : MAP.values()) if (s.searchable()) out.add(s);
+        for (Source s : all()) if (s.searchable()) out.add(s);
         return out;
     }
 }

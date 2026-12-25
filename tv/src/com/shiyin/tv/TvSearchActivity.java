@@ -58,6 +58,7 @@ public class TvSearchActivity extends Activity {
 
     private int searchGeneration;
     private boolean searching;
+    private List<String> activeSourceOrder = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -378,6 +379,7 @@ public class TvSearchActivity extends Activity {
                 : "搜索中…");
         statusView.setTextColor(Ui.DIM2);
 
+        activeSourceOrder = com.shiyin.app.source.SearchMatch.idsOf(pool);
         final List<Book> merged = new ArrayList<Book>();
         final int[] done = {0};
         final int[] anyError = {0};
@@ -520,10 +522,11 @@ public class TvSearchActivity extends Activity {
         }
         searching = false;
         if (!merged.isEmpty()) {
-            statusView.setText("「" + kw + "」共 " + merged.size() + " 本 · 仅儿童内容"
+            List<Book> view = viewOf(merged);
+            statusView.setText("「" + kw + "」共 " + view.size() + " 本 · 仅儿童内容"
                     + (anyError ? "（部分分类未取到）" : ""));
             statusView.setTextColor(Ui.TEAL);
-            renderHits(kw, merged);
+            renderHits(kw, view);
             return;
         }
         if (anyError) {
@@ -539,10 +542,17 @@ public class TvSearchActivity extends Activity {
         }
     }
 
+    /** 统一视图：青少年过滤 + 只按书名匹配 + 源优先级（订阅源优先）。 */
+    private List<Book> viewOf(List<Book> merged) {
+        List<Book> filtered = KidMode.filterSearchResults(new ArrayList<>(merged));
+        filtered = com.shiyin.app.source.SearchMatch.filterTitle(activeKeyword, filtered);
+        return com.shiyin.app.source.SearchMatch.sortBySourceOrder(filtered, activeSourceOrder);
+    }
+
     private void flush(String kw, List<Book> merged, int done, int total) {
         if (isFinishing()) return;
         boolean kid = KidMode.enabled();
-        List<Book> view = KidMode.filterSearchResults(new ArrayList<Book>(merged));
+        List<Book> view = viewOf(merged);
 
         if (done < total) {
             statusView.setText("已搜 " + done + "/" + total + " 个源，命中 " + view.size() + " 本");

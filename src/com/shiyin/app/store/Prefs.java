@@ -97,6 +97,7 @@ public final class Prefs {
     /** 已添加的订阅地址，保持添加顺序。 */
     public static List<String> subscriptionUrls() {
         List<String> out = new ArrayList<>();
+        if (sp == null) return out;
         String raw = sp.getString(SUB_URLS, "");
         if (raw == null || raw.length() == 0) return out;
         try {

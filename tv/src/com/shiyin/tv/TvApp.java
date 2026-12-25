@@ -34,11 +34,13 @@ public class TvApp extends Application {
         } catch (Throwable ignored) {
             // 迁移失败不该拦住启动。
         }
+        com.shiyin.app.source.SourceHealth.init(this);
         // 断网也能用：先把磁盘里的订阅注册成源，再在后台按周期静默刷新。
         Subscriptions.reload();
         if (android.os.Build.VERSION.SDK_INT >= 24) {
             initLxCompat(this);
         }
+        com.shiyin.app.source.SourceHealth.schedule(this);
         Bg.fire(new Runnable() {
             @Override
             public void run() {
@@ -46,6 +48,13 @@ public class TvApp extends Application {
                     Subscriptions.refreshStale();
                 } catch (Throwable ignored) {
                     // 后台刷新失败保留旧缓存。
+                }
+                try {
+                    if (com.shiyin.app.source.SourceHealth.isDue()) {
+                        com.shiyin.app.source.SourceHealth.runAuto();
+                    }
+                } catch (Throwable ignored) {
+                    // 源检测失败不影响启动
                 }
             }
         });

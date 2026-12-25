@@ -29,6 +29,7 @@ import com.shiyin.app.net.AppUpdate;
 import com.shiyin.app.net.UpdateInstaller;
 import com.shiyin.app.play.Player;
 import com.shiyin.app.source.Source;
+import com.shiyin.app.source.SourceHealth;
 import com.shiyin.app.source.Sources;
 import com.shiyin.app.source.Subscriptions;
 import com.shiyin.app.store.Prefs;
@@ -992,15 +993,11 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 }));
 
         body.addView(Widgets.sectionHeader(this, "内容源", null, null));
-        // 洛雪本地渠道不在这里逐条列出（导入多个脚本会重复堆出多行），
-        // 统一由「洛雪音源兼容」入口展示渠道摘要与管理。
-        List<Source> installed = new ArrayList<>();
-        for (Source s : Sources.all()) {
-            if (!s.id().startsWith("lx_")) installed.add(s);
-        }
+        // 统一在内容源列表展示：订阅源在前（源1/源2/源3），洛雪渠道在后；点行可检测/屏蔽/恢复。
+        List<Source> installed = Sources.installed();
         if (installed.isEmpty()) {
-            TextView tip = Ui.text(this, "还没有在线内容源。添加订阅后，"
-                    + "首页、分类和搜索才会出现订阅内容；也可以导入洛雪音源增加播放渠道。", 12f, Ui.DIM2);
+            TextView tip = Ui.text(this, "还没有内容源。点「添加订阅」粘贴订阅 JSON 或洛雪 .js 音源地址。",
+                    12f, Ui.DIM2);
             tip.setPadding(Ui.dp(this, 16), Ui.dp(this, 2), Ui.dp(this, 16), Ui.dp(this, 10));
             tip.setLineSpacing(Ui.dp(this, 3), 1f);
             body.addView(tip);
@@ -1009,33 +1006,21 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 body.addView(sourceRow(s));
             }
         }
-        body.addView(settingRow("添加订阅", "粘贴订阅 JSON 地址",
+        body.addView(settingRow("添加订阅", "订阅 JSON 或 洛雪 .js 地址",
                 v -> promptAddSubscription()));
-        List<String> subs = Subscriptions.urls();
-        if (!subs.isEmpty()) {
-            body.addView(settingRow("管理订阅", subs.size() + " 个地址",
-                    v -> showSubscriptions()));
+        List<Subscriptions.ManageEntry> entries = Subscriptions.manageEntries();
+        body.addView(settingRow("管理订阅", entries.size() + " 个来源（含洛雪脚本）",
+                v -> showSubscriptions()));
+        if (!entries.isEmpty()) {
             body.addView(settingRow("刷新全部订阅",
                     "每 " + (Subscriptions.CACHE_MAX_AGE_MS / 3600000L) + " 小时自动更新，首页优先读本地",
                     v -> refreshAllSubscriptions()));
         }
-        List<LxPluginManager.Plugin> lxPlugins = LxPluginManager.list();
-        StringBuilder lxChannels = new StringBuilder();
-        for (String key : com.shiyin.app.lx.LxPlatformSearch.supportedNames().keySet()) {
-            for (LxPluginManager.Plugin p : lxPlugins) {
-                if (p.enabled && p.sources != null && p.sources.optJSONObject(key) != null) {
-                    if (lxChannels.length() > 0) lxChannels.append('、');
-                    lxChannels.append(com.shiyin.app.lx.LxPlatformSearch.shortLabel(key));
-                    break;
-                }
-            }
-        }
-        String lxDesc = lxPlugins.isEmpty()
-                ? "导入洛雪 .js 音源，增加播放渠道"
-                : (lxChannels.length() > 0 ? "渠道：" + lxChannels : lxPlugins.size() + " 个脚本")
-                        + " · 多源竞速";
-        body.addView(settingRow("洛雪音源兼容（App本地）", lxDesc,
+        body.addView(settingRow("洛雪脚本设置",
+                LxPluginManager.list().size() + " 个脚本 · 精准搜索" + (Prefs.lxPreciseSearch() ? "开" : "关"),
                 v -> showLxPlugins()));
+        body.addView(settingRow("播放源定时测试", healthSummary(),
+                v -> showHealthSettings()));
 
         body.addView(Widgets.sectionHeader(this, "其他", null, null));
         body.addView(settingRow("清空图片缓存", "", new View.OnClickListener() {
@@ -1260,7 +1245,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         List<String> labels = new ArrayList<>();
         labels.add("从链接导入 .js 音源");
         labels.add("从本机选择 .js 文件");
-        labels.add((Prefs.lxPreciseSearch() ? "✓ " : "　") + "精准搜索（按书名排序，过滤原声/主题曲）");
+        labels.add((Prefs.lxPreciseSearch() ? "✓ " : "　") + "精准搜索（只按书名匹配，过滤原声/主题曲）");
         for (LxPluginManager.Plugin p : plugins) {
             labels.add((p.enabled ? "✓ " : "停用 ") + p.name + (p.version.length() > 0 ? " v" + p.version : "")
                     + "\n" + p.platformsLabel());
@@ -1339,15 +1324,13 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
 
     private void showLxPluginActions(final LxPluginManager.Plugin p) {
         String[] actions = {"自检链路（搜索→目录→取链→拉流）", p.enabled ? "停用（保留脚本）" : "重新启用", "删除脚本"};
-        new AlertDialog.Builder(this)
-                .setTitle(p.name + (p.version.length() > 0 ? " v" + p.version : ""))
-                .setMessage("已声明：\n" + p.platformsLabel() + "\n\n导入后已出现在搜索页的对应平台入口中。")
-                .setItems(actions, (d, which) -> {
+        actionDialog(p.name + (p.version.length() > 0 ? " v" + p.version : ""),
+                "已声明：\n" + p.platformsLabel() + "\n\n导入后已出现在搜索页的对应平台入口中。",
+                actions, which -> {
                     if (which == 0) runLxSelfTest(p);
                     else if (which == 1) toggleLxPlugin(p);
                     else confirmDeleteLx(p);
-                })
-                .setNegativeButton("返回", null).setOnDismissListener(d -> showMine()).show();
+                });
     }
 
     private void runLxSelfTest(final LxPluginManager.Plugin p) {
@@ -1390,7 +1373,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
     private void promptAddSubscription() {
         EditText input = new EditText(this);
         input.setSingleLine(true);
-        input.setHint("https://…/sources.json");
+        input.setHint("https://…/sources.json 或 https://…/source.js");
         input.setHintTextColor(Ui.DIM2);
         input.setTextColor(Ui.TEXT);
         input.setTextSize(14f);
@@ -1401,11 +1384,19 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         box.setPadding(side, Ui.dp(this, 8), side, 0);
         box.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        new AlertDialog.Builder(this).setTitle("添加订阅源").setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("添加", (dialog, which) ->
-                        installSubscription(input.getText().toString().trim()))
-                .show();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("添加订阅源")
+                .setMessage("支持拾音订阅 JSON 地址和落雪 .js 音源地址，自动识别格式。")
+                .setView(box).setNegativeButton("取消", null)
+                .setNeutralButton("本机 .js 文件", (d, w) -> pickLxFile())
+                .setPositiveButton("添加", null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String url = input.getText().toString().trim();
+                    if (url.length() == 0) { Ui.toast(this, "先填订阅地址"); return; }
+                    dialog.dismiss();
+                    installSubscription(url);
+                }));
+        dialog.show();
     }
 
     private void installSubscription(final String url) {
@@ -1413,14 +1404,13 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
             Ui.toast(this, "先填订阅地址");
             return;
         }
-        Ui.toast(this, "正在下载订阅…");
-        Bg.run(() -> {
-            Subscriptions.install(url);
-            return Sources.all().size();
-        }, new Bg.Cb<Integer>() {
-            @Override public void ok(Integer count) {
+        Ui.toast(this, "正在下载并识别订阅…");
+        Bg.run(() -> Subscriptions.installAuto(url), new Bg.Cb<String>() {
+            @Override public void ok(String msg) {
+                Prefs.expireHome();
+                homePage = null;
                 if (isFinishing() || isDestroyed()) return;
-                Ui.toast(MainActivity.this, "订阅已添加，共 " + count + " 个源");
+                Ui.toast(MainActivity.this, msg + "，现共 " + Sources.installed().size() + " 个渠道");
                 showMine();
             }
 
@@ -1434,54 +1424,75 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
     }
 
     private void showSubscriptions() {
-        final List<String> urls = Subscriptions.urls();
-        if (urls.isEmpty()) {
-            Ui.toast(this, "还没有订阅");
+        final List<Subscriptions.ManageEntry> entries = Subscriptions.manageEntries();
+        if (entries.isEmpty()) {
+            Ui.toast(this, "还没有订阅，点「添加订阅」添加 JSON 或洛雪 .js 地址");
             return;
         }
-        String[] labels = new String[urls.size()];
-        for (int i = 0; i < urls.size(); i++) {
-            labels[i] = urls.get(i) + "\n" + Subscriptions.cacheAge(urls.get(i));
+        String[] labels = new String[entries.size()];
+        for (int i = 0; i < entries.size(); i++) {
+            labels[i] = entries.get(i).label + "\n" + entries.get(i).sub;
         }
-        new AlertDialog.Builder(this).setTitle("管理订阅")
-                .setItems(labels, (dialog, which) ->
-                        showSubscriptionActions(urls.get(which)))
+        new AlertDialog.Builder(this).setTitle("管理订阅（含洛雪脚本）")
+                .setItems(labels, (dialog, which) -> showEntryActions(entries.get(which)))
                 .setNegativeButton("关闭", null).show();
     }
 
-    private void showSubscriptionActions(final String url) {
-        new AlertDialog.Builder(this).setTitle(url)
-                .setItems(new String[]{"立即刷新", "删除"}, (dialog, which) -> {
-                    if (which == 0) refreshSubscription(url);
-                    else confirmRemoveSubscription(url);
-                })
-                .setNegativeButton("取消", null).show();
+    private void showEntryActions(final Subscriptions.ManageEntry e) {
+        final boolean lx = "lx".equals(e.kind);
+        actionDialog(e.label, e.sub,
+                new String[]{lx ? "刷新（重新下载脚本）" : "立即刷新", "删除"},
+                which -> {
+                    if (which == 0) refreshEntry(e);
+                    else confirmRemoveEntry(e);
+                });
     }
 
-    private void refreshSubscription(final String url) {
+    private void refreshEntry(final Subscriptions.ManageEntry e) {
         Ui.toast(this, "正在刷新…");
-        Bg.run(() -> {
-            Subscriptions.install(url);
-            return Sources.all().size();
-        }, new Bg.Cb<Integer>() {
-            @Override public void ok(Integer count) {
+        Bg.run(() -> Subscriptions.refreshEntry(e), new Bg.Cb<String>() {
+            @Override public void ok(String msg) {
                 Prefs.expireHome();
+                homePage = null;
                 if (isFinishing() || isDestroyed()) return;
-                Ui.toast(MainActivity.this, "已刷新，共 " + count + " 个源");
+                Ui.toast(MainActivity.this, msg);
                 showMine();
             }
 
-            @Override public void fail(Exception e) {
+            @Override public void fail(Exception e2) {
                 if (isFinishing() || isDestroyed()) return;
                 new AlertDialog.Builder(MainActivity.this).setTitle("刷新失败")
-                        .setMessage(e.getMessage() == null ? "下载或解析失败" : e.getMessage())
+                        .setMessage(e2.getMessage() == null ? "下载或解析失败" : e2.getMessage())
                         .setPositiveButton("知道了", null).show();
             }
         });
     }
 
+    private void confirmRemoveEntry(final Subscriptions.ManageEntry e) {
+        new AlertDialog.Builder(this).setTitle("删除这个来源？")
+                .setMessage(e.label + "\n" + e.sub
+                        + "\n\n移除后对应内容源不再出现，书架里的书将无法继续播放。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", (dialog, which) -> {
+                    Bg.run(() -> {
+                        Subscriptions.removeEntry(e);
+                        return true;
+                    }, new Bg.Cb<Boolean>() {
+                        @Override public void ok(Boolean v) {
+                            Prefs.expireHome();
+                            homePage = null;
+                            Ui.toast(MainActivity.this, "已删除");
+                            showMine();
+                        }
+                        @Override public void fail(Exception ex) {
+                            Ui.toast(MainActivity.this, ex.getMessage());
+                        }
+                    });
+                }).show();
+    }
+
     private void refreshAllSubscriptions() {
-        if (Subscriptions.urls().isEmpty()) {
+        if (Subscriptions.manageEntries().isEmpty()) {
             Ui.toast(this, "还没有订阅");
             return;
         }
@@ -1505,17 +1516,6 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 Ui.toast(MainActivity.this, e.getMessage() == null ? "刷新失败" : e.getMessage());
             }
         });
-    }
-
-    private void confirmRemoveSubscription(final String url) {
-        new AlertDialog.Builder(this).setTitle("删除这个订阅？")
-                .setMessage(url + "\n\n该订阅提供的内容源会一起移除，书架里的书将无法继续播放。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("删除", (dialog, which) -> {
-                    Subscriptions.remove(url);
-                    Ui.toast(this, "已删除");
-                    showMine();
-                }).show();
     }
 
     private String installedVersion() {
@@ -1649,29 +1649,174 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         return row;
     }
 
+    private String healthSummary() {
+        SourceHealth.init(this);
+        String run = SourceHealth.lastSummary();
+        String auto = SourceHealth.autoEnabled()
+                ? "每 " + SourceHealth.intervalLabel(SourceHealth.intervalMs()) + " 自动测"
+                : "已关闭";
+        return auto + (run.length() > 0 ? "\n" + run : "");
+    }
+
     private View sourceRow(Source s) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+        row.setOnClickListener(v -> showSourceActions(s));
+
+        boolean blocked = SourceHealth.isBlocked(s.id());
+        long testAt = SourceHealth.testAt(s.id());
+        boolean lastOk = SourceHealth.lastOk(s.id());
+        String stateLine = blocked
+                ? "已屏蔽：" + SourceHealth.reason(s.id())
+                : (testAt > 0
+                        ? (lastOk ? "最近检测正常 · " : "最近检测未通过 · ") + SourceHealth.timeText(testAt)
+                        : (s.desc() == null ? "" : s.desc()));
 
         LinearLayout col = Widgets.vbox(this);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         col.setLayoutParams(clp);
 
-        col.addView(Ui.text(this, s.name(), 14f, Ui.TEXT));
-        TextView d = Ui.text(this, s.desc(), 11f, Ui.DIM2);
+        col.addView(Ui.text(this, s.name(), 14f, blocked ? Ui.DIM2 : Ui.TEXT));
+        TextView d = Ui.text(this, stateLine, 11f, blocked ? Ui.RED : Ui.DIM2);
         d.setMaxLines(2);
         col.addView(d);
         row.addView(col);
 
         boolean localLx = s.id().startsWith("lx_");
-        TextView tag = Ui.text(this, localLx ? "本地" : "订阅", 11f, localLx ? Ui.AMBER : Ui.TEAL);
+        TextView tag = Ui.text(this, blocked ? "已屏蔽" : (localLx ? "渠道" : "订阅"), 11f,
+                blocked ? Ui.RED : (localLx ? Ui.AMBER : Ui.TEAL));
         tag.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
-        tag.setBackground(Ui.round(localLx ? 0xFF2A2110 : 0xFF10251F, 10, this));
+        tag.setBackground(Ui.round(blocked ? 0xFF2A1416 : (localLx ? 0xFF2A2110 : 0xFF10251F), 10, this));
         row.addView(tag);
         return row;
+    }
+
+    private interface Pick { void onPick(int which); }
+
+    /** 这个主题下 setMessage 会把 setItems 列表挤掉，改为显式「说明 + 选项行」布局。 */
+    private void actionDialog(String title, String message, String[] labels, Pick pick) {
+        LinearLayout box = Widgets.vbox(this);
+        if (message != null && message.length() > 0) {
+            TextView m = Ui.text(this, message, 12.5f, Ui.DIM2);
+            m.setLineSpacing(Ui.dp(this, 4), 1f);
+            m.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 8));
+            box.addView(m);
+        }
+        final AlertDialog[] holder = new AlertDialog[1];
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            TextView row = Ui.text(this, labels[i], 14.5f, Ui.TEXT);
+            row.setPadding(Ui.dp(this, 20), Ui.dp(this, 13), Ui.dp(this, 20), Ui.dp(this, 13));
+            row.setBackground(Widgets.ripple(Ui.BG2));
+            row.setOnClickListener(v -> {
+                holder[0].dismiss();
+                pick.onPick(index);
+            });
+            box.addView(row);
+        }
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setView(sv)
+                .setNegativeButton("关闭", null).create();
+        holder[0] = d;
+        d.show();
+    }
+
+    private void showSourceActions(final Source s) {
+        final boolean blocked = SourceHealth.isBlocked(s.id());
+        actionDialog(s.name(),
+                "渠道 ID：" + s.id() + "\n"
+                        + (blocked ? "当前已屏蔽：" + SourceHealth.reason(s.id())
+                            : "当前未屏蔽，可被首页/搜索使用"),
+                new String[]{"立即测试这个源", blocked ? "恢复这个源" : "手动屏蔽这个源"},
+                which -> {
+                    if (which == 0) runSingleSourceTest(s);
+                    else if (blocked) {
+                        SourceHealth.restore(s.id());
+                        Ui.toast(this, "已恢复「" + s.name() + "」");
+                        showMine();
+                    } else {
+                        SourceHealth.blockManual(s.id());
+                        Ui.toast(this, "已屏蔽「" + s.name() + "」，首页与搜索不再出现");
+                        showMine();
+                    }
+                });
+    }
+
+    private void runSingleSourceTest(final Source s) {
+        Ui.toast(this, "正在实测「" + s.name() + "」…");
+        Bg.run(() -> SourceHealth.testOne(s), new Bg.Cb<SourceHealth.Result>() {
+            @Override public void ok(SourceHealth.Result r) {
+                if (isFinishing() || isDestroyed()) return;
+                showMine();
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(r.ok ? "测试通过" : "测试未通过（已自动屏蔽）")
+                        .setMessage(r.toString()).setPositiveButton("知道了", null).show();
+            }
+            @Override public void fail(Exception e) {
+                if (isFinishing() || isDestroyed()) return;
+                Ui.toast(MainActivity.this, e.getMessage());
+            }
+        });
+    }
+
+    private void showHealthSettings() {
+        SourceHealth.init(this);
+        final boolean auto = SourceHealth.autoEnabled();
+        long interval = SourceHealth.intervalMs();
+        int blocked = SourceHealth.blockedCount();
+        String[] labels = {
+                "自动定时测试：" + (auto ? "已开启（点击关闭）" : "已关闭（点击开启）"),
+                "检测周期：每 " + SourceHealth.intervalLabel(interval) + "（点击切换）",
+                "立即检测全部播放源",
+                "恢复全部被屏蔽的源（当前 " + blocked + " 个）"
+        };
+        actionDialog("播放源定时测试",
+                "测试链路：搜索 → 目录 → 取播放地址 → 拉音频首字节。\n"
+                        + "测不通的自动屏蔽（首页/搜索不再出现），后续测通会自动恢复。",
+                labels, which -> {
+                    if (which == 0) {
+                        SourceHealth.setAutoEnabled(!auto);
+                        SourceHealth.schedule(this);
+                        showMine();
+                    } else if (which == 1) {
+                        long[] choices = SourceHealth.INTERVAL_CHOICES_MS;
+                        long next = choices[0];
+                        for (long c : choices) if (interval < c) { next = c; break; }
+                        SourceHealth.setIntervalMs(next);
+                        SourceHealth.schedule(this);
+                        Ui.toast(this, "检测周期改为每 " + SourceHealth.intervalLabel(next));
+                        showMine();
+                    } else if (which == 2) {
+                        runAllSourceTest();
+                    } else {
+                        int n = SourceHealth.restoreAll();
+                        Ui.toast(this, "已恢复 " + n + " 个源");
+                        showMine();
+                    }
+                });
+    }
+
+    private void runAllSourceTest() {
+        Ui.toast(this, "正在检测全部播放源，请稍候…");
+        Bg.run(SourceHealth::runManual, new Bg.Cb<List<SourceHealth.Result>>() {
+            @Override public void ok(List<SourceHealth.Result> list) {
+                if (isFinishing() || isDestroyed()) return;
+                showMine();
+                StringBuilder sb = new StringBuilder();
+                for (SourceHealth.Result r : list) sb.append(r.toString()).append('\n');
+                new AlertDialog.Builder(MainActivity.this).setTitle("播放源检测结果")
+                        .setMessage(sb.length() == 0 ? "还没有可检测的源" : sb.toString().trim())
+                        .setPositiveButton("知道了", null).show();
+            }
+            @Override public void fail(Exception e) {
+                if (isFinishing() || isDestroyed()) return;
+                Ui.toast(MainActivity.this, "检测失败：" + e.getMessage());
+            }
+        });
     }
 
     /* ---------------- 迷你条 ---------------- */

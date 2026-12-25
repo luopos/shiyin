@@ -50,11 +50,14 @@ public final class LxPluginManager {
         public volatile boolean enabled;
         public volatile JSONObject sources;
         public volatile String filePath;
+        /** 通过链接导入时的来源地址；本机文件导入时为空。 */
+        public volatile String sourceUrl;
 
         Plugin(String id, String name, String version, String author, String description,
                boolean enabled, JSONObject sources) {
             this.id = id; this.name = name; this.version = version; this.author = author;
             this.description = description; this.enabled = enabled; this.sources = sources;
+            this.sourceUrl = "";
         }
 
         public String platformsLabel() {
@@ -80,6 +83,7 @@ public final class LxPluginManager {
             o.put("id", id); o.put("name", name); o.put("version", version);
             o.put("author", author); o.put("description", description);
             o.put("enabled", enabled); o.put("sources", sources);
+            o.put("sourceUrl", sourceUrl == null ? "" : sourceUrl);
             return o;
         }
     }
@@ -124,6 +128,7 @@ public final class LxPluginManager {
                         o.optString("author", ""), o.optString("description", ""),
                         o.optBoolean("enabled", true), o.optJSONObject("sources"));
                 p.filePath = f.getAbsolutePath();
+                p.sourceUrl = o.optString("sourceUrl", "");
                 PLUGINS.put(id, p);
             }
         } catch (Exception ignored) {
@@ -194,6 +199,12 @@ public final class LxPluginManager {
     }
 
     public static Plugin importFromUrl(String url) throws Exception {
+        String script = downloadScript(url);
+        return importScript(script, url.trim());
+    }
+
+    /** 从链接下载脚本（刷新时复用）。 */
+    public static String downloadScript(String url) throws Exception {
         if (url == null || !(url.trim().startsWith("http://") || url.trim().startsWith("https://"))) {
             throw new IOException("请输入 http:// 或 https:// 音源脚本地址");
         }
@@ -202,7 +213,17 @@ public final class LxPluginManager {
         byte[] bytes = r.bytes;
         if (bytes == null || bytes.length == 0) throw new IOException("下载到的脚本为空");
         if (bytes.length > MAX_SCRIPT_BYTES) throw new IOException("脚本超过 4 MB 大小限制");
-        return importScript(new String(bytes, "UTF-8"));
+        return new String(bytes, "UTF-8");
+    }
+
+    /** 用来源链接重新导入刷新一个脚本；脚本哈希变了会替换掉旧条目，不留两份。 */
+    public static synchronized Plugin refreshLx(String pluginId) throws Exception {
+        Plugin p = PLUGINS.get(pluginId);
+        if (p == null) throw new IOException("这个洛雪脚本已被删除");
+        if (p.sourceUrl == null || p.sourceUrl.trim().length() == 0) {
+            throw new IOException("这是本机导入的脚本，没有来源链接可刷新");
+        }
+        return importScript(downloadScript(p.sourceUrl), p.sourceUrl);
     }
 
     public static Plugin importFromUri(Context ctx, Uri uri) throws Exception {
@@ -218,6 +239,10 @@ public final class LxPluginManager {
     }
 
     public static synchronized Plugin importScript(String script) throws Exception {
+        return importScript(script, "");
+    }
+
+    public static synchronized Plugin importScript(String script, String sourceUrl) throws Exception {
         initContextIfNeeded();
         byte[] bytes = script.getBytes("UTF-8");
         if (script.trim().length() == 0) throw new IOException("脚本内容为空");
@@ -268,10 +293,30 @@ public final class LxPluginManager {
             tmp.delete();
         }
 
+        // 同来源链接的旧版本脚本（内容哈希不同）直接替换，避免同一来源留下两份。
+        String url = sourceUrl == null ? "" : sourceUrl.trim();
+        List<String> oldSameUrl = new ArrayList<>();
+        boolean wasEnabled = true;
+        for (Map.Entry<String, Plugin> e : PLUGINS.entrySet()) {
+            Plugin q = e.getValue();
+            if (url.length() > 0 && url.equals(q.sourceUrl) && !id.equals(q.id)) {
+                oldSameUrl.add(q.id);
+            }
+            if (url.length() > 0 && url.equals(q.sourceUrl)) wasEnabled = q.enabled;
+        }
+        for (String oldId : oldSameUrl) {
+            closeRuntime(oldId);
+            Plugin gone = PLUGINS.remove(oldId);
+            if (gone != null && gone.filePath != null) {
+                try { new File(gone.filePath).delete(); } catch (Throwable ignored) { }
+            }
+        }
         closeRuntime(id);
         Plugin old = PLUGINS.get(id);
-        Plugin p = new Plugin(id, name, version, author, description, old == null || old.enabled, sources);
+        Plugin p = new Plugin(id, name, version, author, description,
+                old != null ? old.enabled : wasEnabled, sources);
         p.filePath = target.getAbsolutePath();
+        p.sourceUrl = url;
         PLUGINS.put(id, p);
         saveIndex();
         syncSources();

@@ -26,15 +26,22 @@ public class App extends Application {
         Prefs.migrateSubscriptionSchema();
         // 青少年模式存储独立（shiyin_kid 文件），只管开关与密码，不影响书架进度。
         KidMode.init(this);
+        // 源健康状态先加载，Sources 列表就会过滤掉已被屏蔽的源。
+        com.shiyin.app.source.SourceHealth.init(this);
         // 订阅清单先用本地缓存注册：断网能用，启动也不用等网络。
         Subscriptions.reload();
         // 本地导入的洛雪音源单独注册，不写入在线订阅。
         com.shiyin.app.lx.LxPluginManager.init(this);
+        // 定时源检测：设闹钟；若距上次检测已超周期则启动后补一轮。
+        com.shiyin.app.source.SourceHealth.schedule(this);
         // 缓存超过有效期的才在后台静默刷新一次，失败就算了，不打扰用户。
         Bg.fire(new Runnable() {
             @Override
             public void run() {
-                Subscriptions.refreshStale();
+                try { Subscriptions.refreshStale(); } catch (Throwable ignored) { }
+                if (com.shiyin.app.source.SourceHealth.isDue()) {
+                    com.shiyin.app.source.SourceHealth.runAuto();
+                }
             }
         });
     }

@@ -415,6 +415,9 @@ public final class Player {
             public String call() throws Exception {
                 Source s = Sources.forBook(b);
                 if (s == null) throw new java.io.IOException("这个内容源没有安装，请到「我的 → 内容源」添加订阅");
+                if (com.shiyin.app.source.SourceHealth.isBlocked(s.id())) {
+                    throw new java.io.IOException("这个源已被屏蔽（定时检测未通过），到「我的 → 内容源」可恢复");
+                }
                 return s.audio(c);
             }
         }, new Bg.Cb<String>() {

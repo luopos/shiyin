@@ -84,8 +84,85 @@ public final class Subscriptions {
     public static void install(String url) throws Exception {
         String body = download(url);
         parse(body);
-        Prefs.putSubscription(url, body);
+        Prefs.putSubscription(url.trim(), body);
         reload();
+    }
+
+    /**
+     * 兼容两种订阅地址：拾音 JSON 清单 或 落雪 .js 音源脚本，自动识别。
+     * @return 给用户看的安装结果描述。
+     */
+    public static String installAuto(String url) throws Exception {
+        String trimmedUrl = url == null ? "" : url.trim();
+        String body = download(trimmedUrl);
+        if (looksLikeLxScript(body, trimmedUrl)) {
+            com.shiyin.app.lx.LxPluginManager.Plugin p =
+                    com.shiyin.app.lx.LxPluginManager.importScript(body, trimmedUrl);
+            return "已添加洛雪音源「" + p.name + "」，" + p.sourceCount() + " 个渠道";
+        }
+        parse(body);
+        Prefs.putSubscription(trimmedUrl, body);
+        reload();
+        return "订阅已添加";
+    }
+
+    /** 粗判落雪 .js：不是 JSON，且像洛雪脚本（有 lx API 或 .js 后缀）。 */
+    public static boolean looksLikeLxScript(String body, String url) {
+        if (body == null) return false;
+        String t = body.trim();
+        if (t.length() == 0 || t.startsWith("{") || t.startsWith("[")) return false;
+        String u = url == null ? "" : url.toLowerCase();
+        String path = u.split("[?#]")[0];
+        if (path.endsWith(".js")) return true;
+        return t.contains("lx.on(") || t.contains("lx.send(") || t.contains("lx.request(")
+                || t.contains("EVENT_NAMES") || t.contains("musicUrl");
+    }
+
+    /** 管理订阅里的统一条目：在线订阅地址 + 落雪脚本。 */
+    public static final class ManageEntry {
+        public final String kind;   // "json" 或 "lx"
+        public final String key;    // 订阅 url 或 脚本 id
+        public final String label;  // 主标题
+        public final String sub;    // 副标题
+
+        ManageEntry(String kind, String key, String label, String sub) {
+            this.kind = kind; this.key = key; this.label = label; this.sub = sub;
+        }
+    }
+
+    public static List<ManageEntry> manageEntries() {
+        List<ManageEntry> out = new ArrayList<>();
+        for (String u : urls()) {
+            out.add(new ManageEntry("json", u, u, cacheAge(u)));
+        }
+        for (com.shiyin.app.lx.LxPluginManager.Plugin p : com.shiyin.app.lx.LxPluginManager.list()) {
+            String origin = (p.sourceUrl != null && p.sourceUrl.length() > 0)
+                    ? p.sourceUrl : "本机导入的脚本";
+            out.add(new ManageEntry("lx", p.id,
+                    "洛雪脚本 · " + p.name + (p.version.length() > 0 ? " v" + p.version : ""),
+                    origin + "\n渠道：" + p.platformsLabel()));
+        }
+        return out;
+    }
+
+    /** 刷新统一条目；失败抛异常由调用方展示。 */
+    public static String refreshEntry(ManageEntry e) throws Exception {
+        if ("lx".equals(e.kind)) {
+            com.shiyin.app.lx.LxPluginManager.Plugin p =
+                    com.shiyin.app.lx.LxPluginManager.refreshLx(e.key);
+            return "已更新「" + p.name + "」";
+        }
+        install(e.key);
+        return "已刷新";
+    }
+
+    /** 删除统一条目。 */
+    public static void removeEntry(ManageEntry e) throws Exception {
+        if ("lx".equals(e.kind)) {
+            com.shiyin.app.lx.LxPluginManager.remove(e.key);
+            return;
+        }
+        remove(e.key);
     }
 
     /** 缓存是否过期。没有时间戳（老版本留下的缓存）算过期，会补一次刷新。 */
@@ -142,17 +219,15 @@ public final class Subscriptions {
         return (days / 30) + " 个月前更新";
     }
 
-    /** 重新下载已添加的订阅。返回失败地址与原因，成功的已更新。 */
+    /** 重新下载已添加的订阅（含洛雪脚本来源）。返回失败与原因，成功的已更新。 */
     public static List<String> refreshAll() {
         List<String> failed = new ArrayList<>();
-        for (String url : Prefs.subscriptionUrls()) {
+        for (ManageEntry e : manageEntries()) {
             try {
-                String body = download(url);
-                parse(body);
-                Prefs.putSubscription(url, body);
-            } catch (Exception e) {
-                String reason = e.getMessage();
-                failed.add(url + "：" + (reason == null ? "刷新失败" : reason));
+                refreshEntry(e);
+            } catch (Exception ex) {
+                String reason = ex.getMessage();
+                failed.add(e.label + "：" + (reason == null ? "刷新失败" : reason));
             }
         }
         reload();
