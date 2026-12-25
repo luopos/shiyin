@@ -32,6 +32,10 @@ public class App extends Application {
         Subscriptions.reload();
         // 本地导入的洛雪音源单独注册，不写入在线订阅。
         com.shiyin.app.lx.LxPluginManager.init(this);
+        // 自动屏蔽只针对洛雪渠道：把订阅源上遗留的自动屏蔽标记清掉（手动屏蔽保留）。
+        try {
+            com.shiyin.app.source.SourceHealth.releaseAutoBlockedSubscriptions();
+        } catch (Throwable ignored) { }
         // 定时源检测：设闹钟；若距上次检测已超周期则启动后补一轮。
         com.shiyin.app.source.SourceHealth.schedule(this);
         // 缓存超过有效期的才在后台静默刷新一次，失败就算了，不打扰用户。

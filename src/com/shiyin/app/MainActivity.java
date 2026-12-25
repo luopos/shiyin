@@ -1677,11 +1677,18 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         boolean blocked = SourceHealth.isBlocked(s.id());
         long testAt = SourceHealth.testAt(s.id());
         boolean lastOk = SourceHealth.lastOk(s.id());
-        String stateLine = blocked
-                ? "已屏蔽：" + SourceHealth.reason(s.id())
-                : (testAt > 0
-                        ? (lastOk ? "最近检测正常 · " : "最近检测未通过 · ") + SourceHealth.timeText(testAt)
-                        : (s.desc() == null ? "" : s.desc()));
+        boolean localLx = s.id().startsWith("lx_");
+        String stateLine;
+        if (blocked) {
+            stateLine = "已屏蔽：" + SourceHealth.reason(s.id());
+        } else if (testAt > 0) {
+            stateLine = lastOk ? "最近检测正常 · " + SourceHealth.timeText(testAt)
+                    // 订阅源不会自动屏蔽，只提示「这次没测通」；渠道则会直接被自动屏蔽。
+                    : (localLx ? "最近检测未通过 · " : "最近检测未通过（不自动屏蔽）· ")
+                    + SourceHealth.timeText(testAt);
+        } else {
+            stateLine = s.desc() == null ? "" : s.desc();
+        }
 
         LinearLayout col = Widgets.vbox(this);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
@@ -1694,11 +1701,11 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         col.addView(d);
         row.addView(col);
 
-        boolean localLx = s.id().startsWith("lx_");
-        TextView tag = Ui.text(this, blocked ? "已屏蔽" : (localLx ? "渠道" : "订阅"), 11f,
-                blocked ? Ui.RED : (localLx ? Ui.AMBER : Ui.TEAL));
+        boolean localLxTag = localLx;
+        TextView tag = Ui.text(this, blocked ? "已屏蔽" : (localLxTag ? "渠道" : "订阅"), 11f,
+                blocked ? Ui.RED : (localLxTag ? Ui.AMBER : Ui.TEAL));
         tag.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
-        tag.setBackground(Ui.round(blocked ? 0xFF2A1416 : (localLx ? 0xFF2A2110 : 0xFF10251F), 10, this));
+        tag.setBackground(Ui.round(blocked ? 0xFF2A1416 : (localLxTag ? 0xFF2A2110 : 0xFF10251F), 10, this));
         row.addView(tag);
         return row;
     }
@@ -1757,12 +1764,15 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
 
     private void runSingleSourceTest(final Source s) {
         Ui.toast(this, "正在实测「" + s.name() + "」…");
+        final boolean autoBlockable = SourceHealth.autoBlockable(s.id());
         Bg.run(() -> SourceHealth.testOne(s), new Bg.Cb<SourceHealth.Result>() {
             @Override public void ok(SourceHealth.Result r) {
                 if (isFinishing() || isDestroyed()) return;
                 showMine();
+                String title = r.ok ? "测试通过"
+                        : (autoBlockable ? "测试未通过（已自动屏蔽）" : "测试未通过（订阅源不自动屏蔽）");
                 new AlertDialog.Builder(MainActivity.this)
-                        .setTitle(r.ok ? "测试通过" : "测试未通过（已自动屏蔽）")
+                        .setTitle(title)
                         .setMessage(r.toString()).setPositiveButton("知道了", null).show();
             }
             @Override public void fail(Exception e) {
@@ -1785,7 +1795,8 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         };
         actionDialog("播放源定时测试",
                 "测试链路：搜索 → 目录 → 取播放地址 → 拉音频首字节。\n"
-                        + "测不通的自动屏蔽（首页/搜索不再出现），后续测通会自动恢复。",
+                        + "只对洛雪渠道自动屏蔽（测不通就从首页/搜索隐藏，测通自动放回）；"
+                        + "订阅源只记录检测结果，不自动屏蔽，需要时可在内容源列表里手动屏蔽。",
                 labels, which -> {
                     if (which == 0) {
                         SourceHealth.setAutoEnabled(!auto);

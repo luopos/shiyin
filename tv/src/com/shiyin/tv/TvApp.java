@@ -40,6 +40,12 @@ public class TvApp extends Application {
         if (android.os.Build.VERSION.SDK_INT >= 24) {
             initLxCompat(this);
         }
+        // 自动屏蔽只针对洛雪渠道：清掉订阅源上遗留的自动屏蔽标记（手动屏蔽保留）。
+        try {
+            com.shiyin.app.source.SourceHealth.releaseAutoBlockedSubscriptions();
+        } catch (Throwable ignored) {
+            // 迁移失败不该拦住启动。
+        }
         com.shiyin.app.source.SourceHealth.schedule(this);
         Bg.fire(new Runnable() {
             @Override

@@ -1543,7 +1543,7 @@ public class TvMainActivity extends Activity {
                 "恢复全部被屏蔽的源（" + blocked + " 个）"
         };
         tvActionDialog("播放源定时测试",
-                "测不通的自动屏蔽，后续测通会自动恢复；可手动屏蔽或恢复。",
+                "只对洛雪渠道自动屏蔽（测不通就从首页/搜索隐藏，测通自动放回）；订阅源只记录检测结果，不自动屏蔽。",
                 items, new TvPick() {
                     @Override public void onPick(int which) {
                         if (which == 0) {

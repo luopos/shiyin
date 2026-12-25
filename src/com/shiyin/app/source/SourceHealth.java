@@ -28,8 +28,12 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 播放源健康检测：定时测试每个源能不能真的播（搜索 → 目录 → 取播放地址 → 拉音频首字节），
- * 不能播的自动屏蔽，恢复能播的自动放出来；也可手动屏蔽/恢复或立即检测。
+ * 播放源健康检测：定时测试每个源能不能真的播（搜索 → 目录 → 取播放地址 → 拉音频首字节）。
+ *
+ * <p><b>自动屏蔽只针对洛雪渠道</b>：订阅源（源1/源2/源3）是用户自己配置的规则，
+ * 误屏蔽会让首页/搜索整体空掉且恢复路径长，因此订阅源只记录检测结果、绝不自动屏蔽，
+ * 需要时由用户在内容源列表里手动屏蔽。洛雪渠道的质量参差不齐，测不通的自动屏蔽，
+ * 恢复能播的自动放出来。
  */
 public final class SourceHealth {
 
@@ -103,6 +107,22 @@ public final class SourceHealth {
         int n = 0;
         for (Source s : Sources.installed()) {
             if (isBlocked(s.id())) { restore(s.id()); n++; }
+        }
+        return n;
+    }
+
+    /**
+     * 解除订阅源上遗留的「自动屏蔽」标记（升级到只对洛雪渠道自动屏蔽后执行一次）。
+     * 用户手动屏蔽的订阅源保持屏蔽不动。
+     */
+    public static int releaseAutoBlockedSubscriptions() {
+        int n = 0;
+        for (Source s : Sources.installed()) {
+            if (autoBlockable(s.id())) continue;
+            if (!isBlocked(s.id())) continue;
+            if (isManual(s.id())) continue;
+            restore(s.id());
+            n++;
         }
         return n;
     }
@@ -201,15 +221,28 @@ public final class SourceHealth {
     }
 
     /**
-     * 批量写状态：如果所有源都测失败，多半是本机断网/没网络，不能把所有源一锅端屏蔽。
+     * 批量写状态：如果所有源都测失败，多半是本机断网/没网络，不能把渠道一锅端屏蔽。
+     * 只统计「会被自动屏蔽的源」（洛雪渠道）；订阅源本来就不自动屏蔽，不参与这个判断。
      */
     public static void applyBatch(List<Result> list) {
         if (list.isEmpty()) return;
-        boolean allFailed = true;
-        for (Result r : list) if (r.ok) { allFailed = false; break; }
-        if (allFailed) {
+        int blockable = 0;
+        boolean allBlockableFailed = true;
+        for (Result r : list) {
+            if (!autoBlockable(r.sourceId)) continue;
+            blockable++;
+            if (r.ok) { allBlockableFailed = false; break; }
+        }
+        if (blockable > 0 && allBlockableFailed) {
             for (Result r : list) {
-                r.message = "全部源都没测通（检查本机网络），本次不屏蔽 · " + r.message;
+                if (autoBlockable(r.sourceId)) {
+                    r.message = "全部渠道都没测通（检查本机网络），本次不屏蔽 · " + r.message;
+                }
+            }
+            // 结果照常记录（供 UI 显示最近检测状态），但这一轮不做任何屏蔽。
+            for (Result r : list) {
+                sp().edit().putLong("testAt_" + r.sourceId, System.currentTimeMillis())
+                        .putBoolean("ok_" + r.sourceId, r.ok).apply();
             }
             return;
         }
@@ -263,6 +296,14 @@ public final class SourceHealth {
         return r;
     }
 
+    /**
+     * 自动屏蔽只针对洛雪渠道（id 以 lx_ 开头）。
+     * 订阅源由用户自己配置规则，测不通只提示不屏蔽，避免首页/搜索整体消失。
+     */
+    public static boolean autoBlockable(String sourceId) {
+        return sourceId != null && sourceId.startsWith("lx_");
+    }
+
     /** 手动把某个源标记为屏蔽（持久）。 */
     public static void blockManual(String sourceId) {
         block(sourceId, "手动屏蔽", true);
@@ -273,7 +314,8 @@ public final class SourceHealth {
                 .putBoolean("ok_" + r.sourceId, r.ok).apply();
         if (r.ok) {
             if (isBlocked(r.sourceId)) restore(r.sourceId);
-        } else {
+        } else if (autoBlockable(r.sourceId)) {
+            // 只有洛雪渠道会被自动屏蔽；订阅源只记结果，不动屏蔽状态。
             if (!isManual(r.sourceId)) block(r.sourceId, r.message, false);
         }
     }

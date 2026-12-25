@@ -131,6 +131,12 @@ public final class HealthSubTest extends Instrumentation {
             Source okSource = fakeSource("test_ok_src", "正常源", base + "/audio.mp3", true);
             Source badSource = fakeSource("test_bad_src", "坏源", base + "/audio.mp3", false);
             Sources.setLocalSources(java.util.Arrays.asList(okSource, badSource));
+            // 清掉上一轮测试可能留下的屏蔽标记，避免历史状态干扰断言。
+            SourceHealth.restore(okSource.id());
+            SourceHealth.restore(badSource.id());
+            SourceHealth.restore("lx_bad");
+            SourceHealth.restore("lx_recover");
+            SourceHealth.restore("legacy_sub");
 
             SourceHealth.Result okRes = SourceHealth.testOne(okSource);
             check(okRes.ok, "健康检测：好源实测通过（含拉流首字节）");
@@ -138,15 +144,29 @@ public final class HealthSubTest extends Instrumentation {
 
             SourceHealth.Result badRes = SourceHealth.testOne(badSource);
             check(!badRes.ok, "健康检测：坏源实测失败（" + badRes.message + "）");
-            check(SourceHealth.isBlocked(badSource.id()), "坏源被自动屏蔽");
+            // 自动屏蔽只针对洛雪渠道：这里的假源 id 不是 lx_ 前缀，不该被自动屏蔽
+            check(!SourceHealth.isBlocked(badSource.id()),
+                    "订阅源测不通也不自动屏蔽（只对洛雪渠道自动屏蔽）");
+            check(SourceHealth.lastOk(badSource.id()) == false && SourceHealth.testAt(badSource.id()) > 0,
+                    "订阅源仍记录检测结果供界面显示");
             boolean inAll = false;
             for (Source s : Sources.all()) if (s.id().equals(badSource.id())) inAll = true;
-            check(!inAll, "被屏蔽源不再进入 Sources.all()（首页/分类/搜索）");
-            boolean inInstalledBad = false;
-            for (Source s : Sources.installed()) if (s.id().equals(badSource.id())) inInstalledBad = true;
-            check(inInstalledBad, "被屏蔽源仍留在设置页内容源列表便于恢复");
+            check(inAll, "订阅源未测通仍留在 Sources.all()（首页/分类/搜索照常用）");
 
-            // 手动屏蔽 + 恢复
+            // 洛雪渠道（lx_ 前缀）测不通仍要自动屏蔽
+            Source badLx = fakeSource("lx_bad", "坏渠道", base + "/audio.mp3", false);
+            Sources.setLocalSources(java.util.Arrays.asList(okSource, badLx));
+            SourceHealth.Result badLxRes = SourceHealth.testOne(badLx);
+            check(!badLxRes.ok, "健康检测：坏渠道实测失败（" + badLxRes.message + "）");
+            check(SourceHealth.isBlocked(badLx.id()), "洛雪渠道测不通会被自动屏蔽");
+            boolean inAllLx = false;
+            for (Source s : Sources.all()) if (s.id().equals(badLx.id())) inAllLx = true;
+            check(!inAllLx, "被屏蔽的洛雪渠道不再进入 Sources.all()（首页/分类/搜索）");
+            boolean inInstalledLx = false;
+            for (Source s : Sources.installed()) if (s.id().equals(badLx.id())) inInstalledLx = true;
+            check(inInstalledLx, "被屏蔽渠道仍留在设置页内容源列表便于恢复");
+
+            // 手动屏蔽 + 恢复（订阅源也允许手动屏蔽）
             SourceHealth.blockManual(okSource.id());
             check(SourceHealth.isBlocked(okSource.id()), "手动屏蔽生效");
             SourceHealth.restore(okSource.id());
@@ -155,8 +175,8 @@ public final class HealthSubTest extends Instrumentation {
             // 自动恢复：坏源改成可播后再测一次自动解除屏蔽
             final boolean[] allowBad = {false};
             Source recoverSource = new Source() {
-                @Override public String id() { return "test_recover_src"; }
-                @Override public String name() { return "恢复源"; }
+                @Override public String id() { return "lx_recover"; }
+                @Override public String name() { return "恢复渠道"; }
                 @Override public boolean searchable() { return true; }
                 @Override public List<Book> search(String kw, int page) {
                     List<Book> l = new ArrayList<>();
@@ -189,6 +209,19 @@ public final class HealthSubTest extends Instrumentation {
             SourceHealth.setAutoEnabled(false);
             SourceHealth.schedule(getTargetContext());
             check(!SourceHealth.autoEnabled(), "定时测试开关与调度可切换");
+
+            // 升级迁移：订阅源上遗留的「自动屏蔽」标记要清掉，手动屏蔽保留
+            Source legacy = fakeSource("legacy_sub", "遗留订阅源", base + "/audio.mp3", false);
+            Sources.setLocalSources(java.util.Arrays.asList(legacy));
+            SourceHealth.block(legacy.id(), "历史自动屏蔽", false);
+            check(SourceHealth.isBlocked(legacy.id()), "构造出遗留的自动屏蔽状态");
+            int released = SourceHealth.releaseAutoBlockedSubscriptions();
+            check(released >= 1 && !SourceHealth.isBlocked(legacy.id()),
+                    "升级后自动解除订阅源上遗留的自动屏蔽");
+            SourceHealth.blockManual(legacy.id());
+            SourceHealth.releaseAutoBlockedSubscriptions();
+            check(SourceHealth.isBlocked(legacy.id()), "手动屏蔽的订阅源不被迁移解除");
+            SourceHealth.restore(legacy.id());
 
             // 移除 JS 订阅条目
             Subscriptions.removeEntry(lxEntry);
