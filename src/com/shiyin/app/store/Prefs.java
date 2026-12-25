@@ -71,6 +71,15 @@ public final class Prefs {
         sp.edit().putString("quality.mobile", "320".equals(q) ? "320" : "128").apply();
     }
 
+    /** 洛雪 / 订阅源播放失败时自动换到其它可用源；默认开。 */
+    public static boolean autoSwitch() {
+        return sp.getBoolean("autoSwitch", true);
+    }
+
+    public static void setAutoSwitch(boolean on) {
+        sp.edit().putBoolean("autoSwitch", on).apply();
+    }
+
     /** 播放节点，远程配置会改它；拿不到就用内置默认。 */
     public static String playHost() {
         return sp.getString("playHost", "");

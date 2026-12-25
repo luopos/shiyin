@@ -275,9 +275,11 @@ public class PlayerActivity extends Activity implements Player.Listener {
 
         int i = p.index();
         int n = p.chapterTotal();
+        String q = Prefs.quality();
+        String qLabel = "auto".equals(q) ? "自动" : q + "kbps";
         foot.setText(i < 0 ? "" : ("第 " + (i + 1)
                 + (n >= 0 ? " / " + n : "") + " 集 · "
-                + Widgets.srcName(b.source) + " · " + Prefs.quality() + "kbps"));
+                + Widgets.srcName(b.source) + " · " + qLabel));
 
         int d = p.duration();
         if (d > 0) {

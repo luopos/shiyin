@@ -18,7 +18,9 @@ import com.shiyin.app.store.Prefs;
 import com.shiyin.app.util.Bg;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 播放器单例。
@@ -82,6 +84,10 @@ public final class Player {
      */
     private Object audioAttributes;
     private boolean audioAttributesResolved;
+
+    /** 自动换源：记录本集已尝试过的源，避免换源链里反复撞同一个坏源。 */
+    private final Set<String> switchTried = new HashSet<>();
+    private boolean switching = false;
 
     private final AudioManager.OnAudioFocusChangeListener focusListener =
             new AudioManager.OnAudioFocusChangeListener() {
@@ -323,6 +329,8 @@ public final class Player {
         releasePlayer();
         pendingSeek = -1;
         pendingChapter = -1;
+        switchTried.clear();
+        switching = false;
         appContext = ctx.getApplicationContext();
         index = i;
         emitTrack();
@@ -425,23 +433,82 @@ public final class Player {
             public void ok(final String url) {
                 if (token != loadToken) return;
                 if (url == null || url.length() == 0) {
-                    setError("拿不到播放地址");
+                    trySwitch(ctx, token, "拿不到播放地址");
                     return;
                 }
                 hint = "正在缓冲…";
                 emitState();
-                startUrl(ctx, url);
+                startUrl(ctx, url, token);
             }
 
             @Override
             public void fail(Exception e) {
                 if (token != loadToken) return;
-                setError(e.getMessage() == null ? "加载失败" : e.getMessage());
+                trySwitch(ctx, token, e.getMessage() == null ? "加载失败" : e.getMessage());
             }
         });
     }
 
-    private void startUrl(final Context ctx, final String url) {
+    /**
+     * 播放失败时自动换源：到其它可用源找同一本书、对齐章节并验证可播。
+     * 换源成功会替换当前 book / 目录页，让进度、书名、来源名都跟着切过去；
+     * 找不到可用源则回落到原始错误。
+     */
+    private void trySwitch(final Context ctx, final int token, final String originalError) {
+        if (token != loadToken) return;
+        Book failed = book;
+        Chapter current = chapter();
+        int failedIndex = index;
+        if (!Prefs.autoSwitch() || switching || failed == null || current == null
+                || ctx == null || switchTried.size() >= 8) {
+            setError(originalError);
+            return;
+        }
+        switchTried.add(failed.source);
+        final Set<String> tried = new HashSet<>(switchTried);
+        final Book requestBook = failed;
+        final Chapter requestChapter = current;
+        final int requestIndex = failedIndex;
+        final String err = originalError;
+        switching = true;
+        state = LOADING;
+        error = "";
+        hint = "正在自动换源…";
+        emitState();
+        Bg.run(new java.util.concurrent.Callable<SourceSwitch.Result>() {
+            @Override
+            public SourceSwitch.Result call() {
+                return SourceSwitch.find(requestBook, requestChapter, requestIndex, tried, 45000L);
+            }
+        }, new Bg.Cb<SourceSwitch.Result>() {
+            @Override public void ok(SourceSwitch.Result r) {
+                if (token != loadToken || book != requestBook) return;
+                switching = false;
+                if (r == null) {
+                    setError(err + " · 已尝试自动换源");
+                    return;
+                }
+                switchTried.add(r.toSourceId());
+                book = r.book;
+                Prefs.rememberLastBook(book);
+                pagedQueue = true;
+                applyPage(r.page);
+                index = r.index;
+                pendingChapter = -1;
+                hint = "已自动切换到 " + r.toSourceName();
+                emitTrack();
+                emitState();
+                startUrl(ctx, r.url, token);
+            }
+            @Override public void fail(Exception e) {
+                if (token != loadToken || book != requestBook) return;
+                switching = false;
+                setError(err + " · 已尝试自动换源");
+            }
+        });
+    }
+
+    private void startUrl(final Context ctx, final String url, final int token) {
         releasePlayer();
         try {
             mp = new MediaPlayer();
@@ -489,14 +556,15 @@ public final class Player {
                 public boolean onError(MediaPlayer m, int what, int extra) {
                     if (m != mp) return true;
                     prepared = false;
-                    setError("播放失败（" + what + "/" + extra + "），可能是防盗链或格式不支持");
+                    trySwitch(ctx, token,
+                            "播放失败（" + what + "/" + extra + "），可能是防盗链或格式不支持");
                     return true;
                 }
             });
             mp.setDataSource(url);
             mp.prepareAsync();
         } catch (Exception e) {
-            setError("播放器初始化失败：" + e.getMessage());
+            trySwitch(ctx, token, "播放器初始化失败：" + e.getMessage());
         }
     }
 

@@ -1186,6 +1186,18 @@ public class TvMainActivity extends Activity {
                 }).setNegativeButton("取消", null).show();
     }
 
+    private void showAutoSwitchDialog() {
+        String[] labels = {"开启（推荐）· 播放失败时自动换到可用的同名书", "关闭 · 只报当前源错误"};
+        int checked = Prefs.autoSwitch() ? 0 : 1;
+        new AlertDialog.Builder(this).setTitle("播放失败自动换源")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.setAutoSwitch(which == 0);
+                    dialog.dismiss();
+                    Ui.toast(TvMainActivity.this, "自动换源已" + (which == 0 ? "开启" : "关闭"));
+                    showMine();
+                }).setNegativeButton("取消", null).show();
+    }
+
     private void showMine() {
         LinearLayout body = TvWidgets.vbox(this);
         setPage(TvWidgets.verticalScroll(this, body));
@@ -1277,6 +1289,11 @@ public class TvMainActivity extends Activity {
                 "320".equals(Prefs.mobileQuality()) ? "优先 320 kbps" : "优先 128 kbps（省流量）",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showMobileQualityDialog(); }
+                }));
+        body.addView(TvWidgets.actionRow(this, "播放失败自动换源",
+                Prefs.autoSwitch() ? "已开启 · 失败时自动找同名书换源" : "已关闭",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showAutoSwitchDialog(); }
                 }));
         body.addView(TvWidgets.actionRow(this, "系统通知设置", "后台播放通知 / 权限",
                 new View.OnClickListener() {

@@ -1351,6 +1351,11 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showMobileQualityDialog(); }
                 }));
+        body.addView(settingRow("播放失败自动换源",
+                        Prefs.autoSwitch() ? "已开启 · 失败时自动找同名书换源" : "已关闭",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showAutoSwitchDialog(); }
+                }));
 
         body.addView(Widgets.sectionHeader(this, "内容源", null, null));
         // 统一在内容源列表展示：订阅源在前（源1/源2/源3），洛雪渠道在后；点行可检测/屏蔽/恢复。
@@ -2024,6 +2029,18 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                     dialog.dismiss();
                     showMine();
                     Ui.toast(MainActivity.this, "蜂窝音质偏好已更新，下一集生效");
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void showAutoSwitchDialog() {
+        String[] labels = {"开启（推荐）· 播放失败时自动换到可用的同名书", "关闭 · 只报当前源错误"};
+        int checked = Prefs.autoSwitch() ? 0 : 1;
+        new AlertDialog.Builder(this).setTitle("播放失败自动换源")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.setAutoSwitch(which == 0);
+                    dialog.dismiss();
+                    showMine();
+                    Ui.toast(MainActivity.this, "自动换源已" + (which == 0 ? "开启" : "关闭"));
                 }).setNegativeButton("取消", null).show();
     }
 
