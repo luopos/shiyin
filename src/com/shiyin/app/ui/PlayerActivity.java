@@ -195,7 +195,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
         });
         ctrl.addView(back15);
 
-        playBtn = Ui.text(this, "▶", 30f, 0xFF0B0E14);
+        playBtn = Ui.text(this, "▶", 30f, Ui.ON_ACCENT);
         playBtn.setGravity(Gravity.CENTER);
         playBtn.setBackground(Ui.round(Ui.AMBER, 40, this));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(

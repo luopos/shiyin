@@ -9,7 +9,7 @@ public class Cat {
     public String name = "";
     public String icon = "";
     public String desc = "";
-    public int color = 0xFFF5A524;
+    public int color = 0xFF0071E3;
     public String source = "";
     public List<Cat> children = new ArrayList<>();
 

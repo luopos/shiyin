@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0B0E14</item>
-        <item name="android:colorBackground">#0B0E14</item>
-        <item name="android:colorAccent">#F5A524</item>
-        <item name="android:statusBarColor">#0B0E14</item>
-        <item name="android:navigationBarColor">#0B0E14</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:textColorPrimary">#E9EEF7</item>
-        <item name="android:textColorSecondary">#8A96A8</item>
+    <!-- 浅色外观：与 Ui.java 的语义令牌一一对应（BG=#F6F4EF, BG2=#FFFFFF, AMBER=#0071E3）。 -->
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F6F4EF</item>
+        <item name="android:colorBackground">#F6F4EF</item>
+        <item name="android:colorAccent">#0071E3</item>
+        <item name="android:statusBarColor">#F6F4EF</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:textColorPrimary">#1C1C1E</item>
+        <item name="android:textColorSecondary">#4A4F57</item>
+        <item name="android:textColorHint">#6E737B</item>
     </style>
 </resources>

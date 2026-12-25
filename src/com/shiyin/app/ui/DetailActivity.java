@@ -171,8 +171,11 @@ public class DetailActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 4));
-        TextView back = Ui.text(this, "‹", 24f, Ui.DIM);
-        back.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 8), 0);
+        TextView back = Ui.text(this, "‹", 26f, Ui.TEXT);
+        back.setGravity(Gravity.CENTER);
+        back.setContentDescription("返回");
+        back.setLayoutParams(new LinearLayout.LayoutParams(
+                Ui.dp(this, 44), Ui.dp(this, 44)));
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -180,7 +183,7 @@ public class DetailActivity extends Activity {
             }
         });
         bar.addView(back);
-        TextView t = Ui.text(this, "详情", 14f, Ui.DIM);
+        TextView t = Ui.bold(this, "详情", 17f, Ui.TEXT);
         bar.addView(t);
         root.addView(bar);
 

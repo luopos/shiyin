@@ -9,18 +9,69 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** 颜色、尺寸、圆角背景、Toast —— 全代码建 UI 要用的零碎。 */
+/**
+ * 颜色、尺寸、圆角背景、Toast —— 全代码建 UI 要用的零碎。
+ *
+ * <p>设计令牌按 Apple HIG 组织：语义化命名（bg / label / accent / separator），
+ * 浅色外观为默认。对比度按 WCAG AA 校过：正文 4.5:1 以上，大字号 3:1 以上。
+ * 不要在业务代码里写死颜色，统一从这里取。
+ */
 public final class Ui {
 
-    public static final int BG = 0xFF0B0E14;
-    public static final int BG2 = 0xFF141922;
-    public static final int BG3 = 0xFF1C2230;
-    public static final int AMBER = 0xFFF5A524;
-    public static final int TEAL = 0xFF4FD1C5;
-    public static final int TEXT = 0xFFE9EEF7;
-    public static final int DIM = 0xFF8A96A8;
-    public static final int DIM2 = 0xFF5C6675;
-    public static final int RED = 0xFFF0555A;
+    /* ---------------- 背景 ---------------- */
+
+    /** 页面底色：暖白，比纯白柔和，长时间看不刺眼。 */
+    public static final int BG = 0xFFF6F4EF;
+    /** 卡片 / 顶栏 / 底栏：纯白。 */
+    public static final int BG2 = 0xFFFFFFFF;
+    /** 填充块：封面占位、未选中 chip、图标底。 */
+    public static final int BG3 = 0xFFECE8E0;
+    /** 分隔线 / 描边。 */
+    public static final int STROKE = 0xFFE2DDD3;
+
+    /* ---------------- 文字 ---------------- */
+
+    /** 主文字（label），对白底 16.7:1。 */
+    public static final int TEXT = 0xFF1C1C1E;
+    /** 次文字（secondaryLabel），对白底 7.6:1。 */
+    public static final int DIM = 0xFF4A4F57;
+    /** 三级文字（tertiaryLabel），对白底 4.9:1，仍满足正文 AA。 */
+    public static final int DIM2 = 0xFF6E737B;
+
+    /* ---------------- 强调色 ---------------- */
+
+    /** 主色（systemBlue 深一档，对白底 4.7:1）。保留 AMBER 名字兼容既有调用。 */
+    public static final int AMBER = 0xFF0071E3;
+    /** 主色别名。 */
+    public static final int ACCENT = AMBER;
+    /** 主色上的文字 / 图标。 */
+    public static final int ON_ACCENT = 0xFFFFFFFF;
+    /** 主色浅底（tinted button / chip 选中底）。 */
+    public static final int ACCENT_SOFT = 0xFFE3EFFD;
+
+    /** 成功 / 青少年模式标识（深绿，对白底 4.6:1）。 */
+    public static final int TEAL = 0xFF0E7A5F;
+    /** 错误 / 危险（对白底 4.9:1）。 */
+    public static final int RED = 0xFFD93025;
+
+    /* ---------------- 儿童向点缀色（只做色块底，不做小字前景） ---------------- */
+
+    public static final int WARM = 0xFFFF9500;
+    public static final int MINT = 0xFF34C759;
+    public static final int GRAPE = 0xFFAF52DE;
+    public static final int ROSE = 0xFFFF375F;
+    public static final int SUN = 0xFFFFC83D;
+    public static final int SKY = 0xFF32ADE6;
+
+    /** 青少年模式提示条底色。 */
+    public static final int KID_BG = 0xFFE4F3EA;
+    /** 分类入口卡片底色（4 色轮换）。 */
+    public static final int[] TINTS = {
+            0xFFE3EFFD, 0xFFE4F3EA, 0xFFFFF0DB, 0xFFF2E8FD,
+    };
+    public static final int[] TINT_INK = {
+            0xFF0B4F9E, 0xFF0E5F49, 0xFF9A4B00, 0xFF5E2A9E,
+    };
 
     private Ui() {
     }

@@ -71,6 +71,7 @@ SHARED=(
     "../src/com/shiyin/app/util/Bg.java"
     "../src/com/shiyin/app/util/Ui.java"
     "../src/com/shiyin/app/util/ImgView.java"
+    "../src/com/shiyin/app/util/NetworkType.java"
 )
 # 播放层不能依赖手机版页面：TV 包没有 ui 包，依赖了就一定编不过。
 # 宁可在这里明确失败，也不要悄悄跳过 —— 跳过会产出「能装但不能播」的 APK。

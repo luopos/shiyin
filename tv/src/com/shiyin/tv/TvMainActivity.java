@@ -1153,6 +1153,39 @@ public class TvMainActivity extends Activity {
 
     /* ---------------- 我的 ---------------- */
 
+    private String qualityModeLabel() {
+        String q = Prefs.quality();
+        if ("128".equals(q)) return "固定 128 kbps";
+        if ("320".equals(q)) return "固定 320 kbps（失败自动降档）";
+        return "自动最高（Wi-Fi）";
+    }
+
+    private void showQualityModeDialog() {
+        String[] labels = {"自动最高音质（Wi-Fi 下优先无损 / 最高档）",
+                "固定 128 kbps", "固定 320 kbps（不支持时自动降档）"};
+        String current = Prefs.quality();
+        int checked = "128".equals(current) ? 1 : ("320".equals(current) ? 2 : 0);
+        new AlertDialog.Builder(this).setTitle("Wi-Fi 音质")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.setQuality(which == 1 ? "128" : (which == 2 ? "320" : "auto"));
+                    dialog.dismiss();
+                    Ui.toast(TvMainActivity.this, "音质偏好已更新，下一集生效");
+                    showMine();
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void showMobileQualityDialog() {
+        String[] labels = {"128 kbps（省流量，推荐）", "320 kbps（优先高音质）"};
+        int checked = "320".equals(Prefs.mobileQuality()) ? 1 : 0;
+        new AlertDialog.Builder(this).setTitle("蜂窝网络音质")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.setMobileQuality(which == 1 ? "320" : "128");
+                    dialog.dismiss();
+                    Ui.toast(TvMainActivity.this, "蜂窝音质偏好已更新，下一集生效");
+                    showMine();
+                }).setNegativeButton("取消", null).show();
+    }
+
     private void showMine() {
         LinearLayout body = TvWidgets.vbox(this);
         setPage(TvWidgets.verticalScroll(this, body));
@@ -1236,15 +1269,14 @@ public class TvMainActivity extends Activity {
         }
 
         body.addView(TvWidgets.sectionTitle(this, "播放", null, null));
-        body.addView(TvWidgets.actionRow(this, "音质",
-                "320".equals(Prefs.quality()) ? "320 kbps" : "128 kbps",
+        body.addView(TvWidgets.actionRow(this, "Wi-Fi 音质", qualityModeLabel(),
                 new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        Prefs.setQuality("320".equals(Prefs.quality()) ? "128" : "320");
-                        Ui.toast(TvMainActivity.this, "已切换音质，下一集生效");
-                        showMine();
-                    }
+                    @Override public void onClick(View v) { showQualityModeDialog(); }
+                }));
+        body.addView(TvWidgets.actionRow(this, "蜂窝网络音质",
+                "320".equals(Prefs.mobileQuality()) ? "优先 320 kbps" : "优先 128 kbps（省流量）",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showMobileQualityDialog(); }
                 }));
         body.addView(TvWidgets.actionRow(this, "系统通知设置", "后台播放通知 / 权限",
                 new View.OnClickListener() {

@@ -355,6 +355,12 @@ public final class KidModeTest extends Instrumentation {
 
         // 10/11/12 分类过滤
         List<Cat> lrts = lrtsTree();
+        // 普通模式首页的儿童专区仍严格使用儿童白名单。
+        List<Cat> normalKidCats = KidMode.kidCategories("lrts", lrts);
+        equal(1, normalKidCats.size(), "普通模式首页儿童专区只显示白名单根分类");
+        equal("6", normalKidCats.get(0).id, "普通模式儿童专区保留儿童根分类");
+        check(normalKidCats.get(0) != find(lrts, "6"), "普通模式儿童专区返回树拷贝");
+
         List<Cat> lrtsFiltered = KidMode.filterCategories("lrts", lrts);
         check(lrtsFiltered.size() == 1, "lrts 只剩一个根分类（儿童）");
         equal("6", lrtsFiltered.get(0).id, "lrts 保留根分类 6");
@@ -405,6 +411,20 @@ public final class KidModeTest extends Instrumentation {
         check(!KidMode.allowsBook(new Book("lrts", "3", "恐怖鬼故事合集")),
                 "恐怖题材书目被拒绝");
         check(!KidMode.allowsBook(null), "null 书目被拒绝");
+
+        // 洛雪渠道（无分类树）只放行「儿童关键词 + 标题过黑名单」的 kidSafe 书。
+        check(!KidMode.allowsBook(new Book("lx_kw", "9", "安徒生童话")),
+                "洛雪渠道的书默认在青少年模式下拒绝");
+        Book kidKeywordBook = new Book("lx_kw", "10", "安徒生童话故事精选");
+        kidKeywordBook.kidSafe = true;
+        check(KidMode.allowsBook(kidKeywordBook),
+                "带 kidSafe 标记的儿童关键词洛雪书目在青少年模式下放行");
+        Book adultLxBook = new Book("lx_kw", "11", "恐怖鬼故事合集");
+        adultLxBook.kidSafe = true;
+        check(!KidMode.allowsBook(adultLxBook),
+                "kidSafe 标记也救不了标题命中黑名单的洛雪书");
+        check(KidMode.kidTitleAllowed("睡前小故事") && !KidMode.kidTitleAllowed("霸道总裁爱上我")
+                && !KidMode.kidTitleAllowed(""), "kidTitleAllowed 黑名单与非空判定正确");
 
         // 7. disableWith
         check(!KidMode.disableWith("0000"), "错误密码不能关闭青少年模式");

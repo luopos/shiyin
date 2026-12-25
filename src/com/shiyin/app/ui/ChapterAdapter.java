@@ -135,7 +135,7 @@ public class ChapterAdapter extends BaseAdapter {
         h.title.setTextColor(playing ? Ui.AMBER : Ui.TEXT);
         h.title.setTypeface(playing ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         h.no.setTextColor(playing ? Ui.AMBER : Ui.DIM2);
-        h.root.setBackground(Widgets.ripple(playing ? 0xFF1A1408 : Ui.BG));
+        h.root.setBackground(Widgets.ripple(playing ? Ui.ACCENT_SOFT : Ui.BG));
         h.root.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

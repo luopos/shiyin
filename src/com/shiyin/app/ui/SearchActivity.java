@@ -62,9 +62,10 @@ public class SearchActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // 青少年模式只列有白名单分类的源：没有儿童分类的源搜了也是空，列出来只会误导。
+        // 青少年模式优先列有白名单分类的源；洛雪渠道没有分类树，但支持按儿童关键词检索，也放进来。
         for (Source source : Sources.searchable()) {
-            if (!KidMode.enabled() || !KidMode.allowedLeafIds(source.id()).isEmpty()) {
+            boolean lx = source.id() != null && source.id().startsWith("lx_");
+            if (!KidMode.enabled() || !KidMode.allowedLeafIds(source.id()).isEmpty() || lx) {
                 pool.add(source);
             }
         }
@@ -102,8 +103,11 @@ public class SearchActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 8));
 
-        TextView back = Ui.text(this, "‹", 24f, Ui.DIM);
-        back.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 8), 0);
+        TextView back = Ui.text(this, "‹", 26f, Ui.TEXT);
+        back.setGravity(Gravity.CENTER);
+        back.setContentDescription("返回");
+        back.setLayoutParams(new LinearLayout.LayoutParams(
+                Ui.dp(this, 44), Ui.dp(this, 44)));
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -117,9 +121,10 @@ public class SearchActivity extends Activity {
         input.setHint("书名 / 作者 / RSS 链接");
         input.setHintTextColor(Ui.DIM2);
         input.setTextColor(Ui.TEXT);
-        input.setTextSize(14f);
-        input.setBackground(Ui.round(Ui.BG2, 18, this));
-        input.setPadding(Ui.dp(this, 14), Ui.dp(this, 7), Ui.dp(this, 14), Ui.dp(this, 7));
+        input.setTextSize(15f);
+        input.setBackground(Ui.roundStroke(Ui.BG2, Ui.STROKE, 22, 1, this));
+        input.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
+        input.setMinimumHeight(Ui.dp(this, 44));
         input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -133,8 +138,11 @@ public class SearchActivity extends Activity {
         });
         bar.addView(input);
 
-        TextView go = Ui.bold(this, "搜索", 13.5f, Ui.AMBER);
-        go.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
+        TextView go = Ui.bold(this, "搜索", 15.5f, Ui.AMBER);
+        go.setGravity(Gravity.CENTER);
+        go.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 4), 0);
+        go.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 44)));
         go.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

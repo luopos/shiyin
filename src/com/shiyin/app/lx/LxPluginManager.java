@@ -11,6 +11,7 @@ import com.shiyin.app.net.Http;
 import com.shiyin.app.source.Source;
 import com.shiyin.app.source.Sources;
 import com.shiyin.app.store.Prefs;
+import com.shiyin.app.util.NetworkType;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -348,15 +349,20 @@ public final class LxPluginManager {
         }
     }
 
-    /** 洛雪音源音质自适应：不假定所有脚本都支持 320k，按候选顺序逐个解析并拉流验证，通了才用。 */
+    /** 洛雪音源音质自适应：Wi-Fi 自动最高档；蜂窝按用户偏好起步，不支持则自动回退。 */
     public static String play(String pluginId, String platform, String musicInfoJson) throws Exception {
         Plugin p = find(pluginId);
         if (p == null || !p.enabled) throw new IOException("这个洛雪音源已停用或被删除");
         JSONObject cap = p.sources == null ? null : p.sources.optJSONObject(platform);
         if (cap == null) throw new IOException("脚本未声明支持平台：" + platform);
         List<String> candidates = qualityCandidates(cap);
-        // 同一偏好下若上次已验证某音质可播，优先直接用它，避免每次先撞一次不支持的高音质。
-        String prefKey = pluginId + ":" + platform + ":" + Prefs.quality();
+        String qualityMode = Prefs.quality();
+        boolean wifi = NetworkType.isWifi(appContext);
+        // Wi-Fi 遵循总策略；蜂窝网络不论 Wi-Fi 策略如何，都先按独立的蜂窝偏好试播。
+        if (!wifi) prioritizeForMobile(candidates, Prefs.mobileQuality());
+        // 同一网络策略下若上次已经验证过可播，避免反复撞不支持档位。
+        String prefKey = pluginId + ":" + platform + ":" + qualityMode + ":"
+                + (wifi ? "wifi" : "mobile") + ":" + Prefs.mobileQuality();
         String lastGood = LAST_GOOD_QUALITY.get(prefKey);
         if (lastGood != null && candidates.remove(lastGood)) candidates.add(0, lastGood);
         long deadline = System.currentTimeMillis() + 75000L;
@@ -392,21 +398,40 @@ public final class LxPluginManager {
                 + candidates.size() + " 档）：" + (lastError.length() == 0 ? "脚本未返回地址" : lastError));
     }
 
-    /**
-     * 音质候选顺序：用户偏好码率先试，不支持时依次退回另一种有损码率，再退回脚本声明的其它音质（如 flac）。
-     * 去重，最多 5 档，避免逐档慢解析拖垮播放。
-     */
-    static List<String> qualityCandidates(JSONObject cap) {
-        List<String> out = new ArrayList<>();
-        String preferred = "320".equals(Prefs.quality()) ? "320k" : "128k";
+    /** 蜂窝下优先用户选的常见有损码率，之后仍回退到脚本声明的无损/其它可用档。 */
+    public static void prioritizeForMobile(List<String> candidates, String mobilePreference) {
+        if (candidates == null) return;
+        String preferred = "320".equals(mobilePreference) ? "320k" : "128k";
         String fallback = "320k".equals(preferred) ? "128k" : "320k";
-        addQuality(out, preferred);
-        addQuality(out, fallback);
+        if (candidates.remove(preferred)) candidates.add(0, preferred);
+        if (candidates.remove(fallback)) candidates.add(Math.min(1, candidates.size()), fallback);
+    }
+
+    /**
+     * Wi-Fi / 自动模式：按音源声明的顺序（洛雪规范通常最高音质在前）逐档试播，
+     * 再补上常见有损档兜底。蜂窝模式会在调用处按用户偏好调整起步顺序。
+     */
+    public static List<String> qualityCandidates(JSONObject cap) {
+        List<String> out = new ArrayList<>();
         JSONArray qs = cap == null ? null : cap.optJSONArray("qualitys");
-        for (int i = 0; qs != null && i < qs.length(); i++) {
-            addQuality(out, qs.optString(i, ""));
+        boolean automatic = "auto".equals(Prefs.quality());
+        if (automatic) {
+            for (int i = 0; qs != null && i < qs.length(); i++) {
+                addQuality(out, qs.optString(i, ""));
+            }
+            addQuality(out, "320k");
+            addQuality(out, "128k");
+        } else {
+            String preferred = "320".equals(Prefs.quality()) ? "320k" : "128k";
+            String fallback = "320k".equals(preferred) ? "128k" : "320k";
+            addQuality(out, preferred);
+            addQuality(out, fallback);
+            // 无损 / 稀有档只在常见两档失败后再试。
+            for (int i = 0; qs != null && i < qs.length(); i++) {
+                addQuality(out, qs.optString(i, ""));
+            }
         }
-        if (out.isEmpty()) { addQuality(out, "128k"); addQuality(out, "320k"); }
+        if (out.isEmpty()) { addQuality(out, "320k"); addQuality(out, "128k"); }
         while (out.size() > 5) out.remove(out.size() - 1);
         return out;
     }

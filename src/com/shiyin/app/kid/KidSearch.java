@@ -88,9 +88,37 @@ public final class KidSearch {
             listener.onDone(hits, false);
             return;
         }
+        Set<String> seen = new HashSet<String>();
         List<String> leaves = KidMode.allowedLeafIds(source.id());
         if (leaves.isEmpty()) {
-            listener.onDone(hits, false);
+            // 洛雪渠道没有分类树，白名单叶子为空：改成直接用关键词搜，
+            // 结果按标题黑名单过滤并打 kidSafe 标记（只有这条路径能把洛雪书带进青少年模式）。
+            boolean anyError = false;
+            if (source.id() != null && source.id().startsWith("lx_")) {
+                int cap = Math.max(1, maxPages);
+                for (int page = 1; page <= cap; page++) {
+                    List<Book> got;
+                    try {
+                        got = source.search(kw, page);
+                    } catch (Exception e) {
+                        anyError = true;
+                        break;
+                    }
+                    if (got == null || got.isEmpty()) break;
+                    boolean added = false;
+                    for (int j = 0; j < got.size(); j++) {
+                        Book book = got.get(j);
+                        if (book == null || !KidMode.kidTitleAllowed(book.title)) continue;
+                        if (!seen.add(book.source + "\u0000" + book.id)) continue;
+                        if (!matches(book, kw)) continue;
+                        book.kidSafe = true;
+                        hits.add(book);
+                        added = true;
+                    }
+                    listener.onPage(new ArrayList<Book>(hits), page, cap, added);
+                }
+            }
+            listener.onDone(new ArrayList<Book>(hits), anyError);
             return;
         }
 
@@ -98,7 +126,6 @@ public final class KidSearch {
         final int total = leaves.size() * pageCap;
         int done = 0;
         boolean anyError = false;
-        Set<String> seen = new HashSet<String>();
 
         for (int i = 0; i < leaves.size(); i++) {
             String leafId = leaves.get(i);

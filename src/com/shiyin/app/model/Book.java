@@ -19,6 +19,11 @@ public class Book implements Serializable {
     public String listeners = "";
     /** 源内部用的详情地址（有的源是 URL，有的是自定义 scheme） */
     public String bookUrl = "";
+    /**
+     * 是否是「儿童关键词」取回来的书（只对没有分类树的洛雪渠道有意义）。
+     * 不落盘，仅在同一次会话里告诉青少年模式：这本书来自儿童关键词，标题也过了黑名单，可以放行。
+     */
+    public transient boolean kidSafe = false;
 
     public Book() {
     }

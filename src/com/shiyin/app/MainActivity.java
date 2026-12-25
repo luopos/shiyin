@@ -68,8 +68,18 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
     private LinearLayout kidBanner;
     /** 顶部搜索入口；青少年模式下同样显示，靠搜索结果过滤保证安全。 */
     private LinearLayout searchBox;
+    /** 顶部副标题（问候语），青少年模式开关变化时换文案。 */
+    private TextView greetView;
+    /** 常驻的紧凑导航条：首页滚过大标题后出现，其它 tab 一直显示。 */
+    private LinearLayout compactBar;
+    private TextView compactTitle;
     /** 上次渲染时的青少年模式状态，用来判断是否需要整体重建首页。 */
     private boolean renderedKidMode;
+
+    /** 只有洛雪源的首页兜底关键词；普通模式首先使用 lrts 首页真实推荐。 */
+    private static final String[] LX_HOME_KEYWORDS = {"睡前故事", "儿童故事", "童话故事", "儿歌"};
+    /** 最多让几个洛雪渠道贡献兜底板块，脚本多时不至于一次刷新打一堆请求。 */
+    private static final int LX_HOME_SOURCES = 2;
 
     private static final class Section {
         String label = "";
@@ -152,6 +162,9 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         if (kidBanner != null) {
             kidBanner.setVisibility(KidMode.enabled() ? View.VISIBLE : View.GONE);
         }
+        if (greetView != null) {
+            greetView.setText(greetingText());
+        }
     }
 
     /* ---------------- 骨架 ---------------- */
@@ -162,8 +175,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         root.setBackgroundColor(Ui.BG);
         root.setFitsSystemWindows(true);
 
-        root.addView(buildTopBar());
-        root.addView(buildKidBanner());
+        root.addView(buildCompactBar());
 
         content = new FrameLayout(this);
         content.setLayoutParams(new LinearLayout.LayoutParams(
@@ -183,62 +195,141 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         kidBanner = new LinearLayout(this);
         kidBanner.setOrientation(LinearLayout.HORIZONTAL);
         kidBanner.setGravity(Gravity.CENTER_VERTICAL);
-        kidBanner.setPadding(Ui.dp(this, 16), Ui.dp(this, 7), Ui.dp(this, 16), Ui.dp(this, 7));
-        kidBanner.setBackgroundColor(0xFF14301F);
-        kidBanner.setVisibility(KidMode.enabled() ? View.VISIBLE : View.GONE);
+        kidBanner.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+        kidBanner.setBackground(Ui.round(Ui.KID_BG, 16, this));
+        kidBanner.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        kidBanner.setVisibility(View.VISIBLE);
 
-        TextView mark = Ui.bold(this, "🧸", 13f, Ui.TEAL);
+        TextView mark = Ui.bold(this, "🧸", 15f, Ui.TEAL);
         kidBanner.addView(mark);
 
-        TextView text = Ui.text(this, "  青少年模式已开启 · 仅显示儿童内容", 12f, Ui.TEAL);
+        TextView text = Ui.bold(this, "  青少年模式 · 仅显示儿童内容", 13.5f, Ui.TEAL);
         text.setMaxLines(1);
         text.setEllipsize(android.text.TextUtils.TruncateAt.END);
         kidBanner.addView(text);
         return kidBanner;
     }
 
-    private View buildTopBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 10));
+    /** 按时间段给一句问候，首页大标题下的副标题。 */
+    private String greetingText() {
+        if (KidMode.enabled()) return "小朋友，今天想听什么故事？";
+        int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        if (h < 6) return "夜深了，听个故事入睡吧";
+        if (h < 12) return "早上好，今天想听点什么？";
+        if (h < 18) return "下午好，来听个故事吧";
+        return "晚上好，今天想听什么故事？";
+    }
 
-        TextView brand = Ui.bold(this, "拾音", 20f, Ui.AMBER);
-        brand.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
-        bar.addView(brand);
+    /**
+     * 常驻的紧凑导航条（iOS 的 inline title）：52dp 高，左边标题右边搜索按钮。
+     * 首页在顶部时隐藏（留白由大标题占据），滚过大标题后出现；其它 tab 一直显示。
+     */
+    private View buildCompactBar() {
+        compactBar = new LinearLayout(this);
+        compactBar.setOrientation(LinearLayout.HORIZONTAL);
+        compactBar.setGravity(Gravity.CENTER_VERTICAL);
+        compactBar.setBackgroundColor(Ui.BG);
+        compactBar.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
+        compactBar.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 8), 0);
+
+        compactTitle = Ui.bold(this, "拾音", 17f, Ui.TEXT);
+        compactTitle.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
+        compactBar.addView(compactTitle);
 
         View gap = new View(this);
         gap.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-        bar.addView(gap);
+        compactBar.addView(gap);
 
-        // 搜索入口只留一个圆形图标，点开再输关键词：原来那行长文案占掉半个标题栏。
+        TextView icon = Ui.text(this, "🔍", 16f, Ui.AMBER);
+        icon.setGravity(Gravity.CENTER);
+        icon.setContentDescription("搜索");
+        icon.setBackground(Ui.round(Ui.BG2, 22, this));
+        icon.setLayoutParams(new LinearLayout.LayoutParams(
+                Ui.dp(this, 44), Ui.dp(this, 44)));
+        icon.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, com.shiyin.app.ui.SearchActivity.class));
+            }
+        });
+        compactBar.addView(icon);
+        compactBar.setVisibility(View.INVISIBLE);
+        return compactBar;
+    }
+
+    /**
+     * 首页大标题区（随页面滚动）：大标题 + 一句问候 + 44dp 高的搜索胶囊。
+     * 搜索入口青少年模式下照常显示，安全靠结果过滤。
+     */
+    private View buildHomeHeader() {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(Ui.dp(this, 20), Ui.dp(this, 2), Ui.dp(this, 20), Ui.dp(this, 2));
+
+        TextView brand = Ui.bold(this, "拾音", 32f, Ui.TEXT);
+        brand.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
+        col.addView(brand);
+
+        greetView = Ui.text(this, greetingText(), 14.5f, Ui.DIM);
+        greetView.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 14));
+        col.addView(greetView);
+
+        // 搜索胶囊：46dp 高，圆角 23，白底细描边。
         searchBox = new LinearLayout(this);
         searchBox.setOrientation(LinearLayout.HORIZONTAL);
-        searchBox.setGravity(Gravity.CENTER);
-        searchBox.setBackground(Ui.round(Ui.BG2, 18, this));
-        searchBox.setContentDescription("搜索");
+        searchBox.setGravity(Gravity.CENTER_VERTICAL);
+        searchBox.setBackground(Ui.roundStroke(Ui.BG2, Ui.STROKE, 23, 1, this));
+        searchBox.setContentDescription("搜索书名、作者、分类");
         searchBox.setLayoutParams(new LinearLayout.LayoutParams(
-                Ui.dp(this, 38), Ui.dp(this, 38)));
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)));
+        searchBox.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
         searchBox.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, com.shiyin.app.ui.SearchActivity.class));
             }
         });
-        TextView icon = Ui.text(this, "🔍", 15f, Ui.DIM);
-        icon.setGravity(Gravity.CENTER);
-        searchBox.addView(icon);
-        bar.addView(searchBox);
-        return bar;
+        TextView hint = Ui.text(this, "🔍   搜索书名、作者、分类", 15f, Ui.DIM2);
+        hint.setGravity(Gravity.CENTER_VERTICAL);
+        searchBox.addView(hint);
+        col.addView(searchBox);
+
+        // 青少年模式提示条跟着大标题走：在顶部时看得见，滚下去后紧凑条里有 🧸 标识。
+        if (KidMode.enabled()) {
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.topMargin = Ui.dp(this, 12);
+            View banner = buildKidBanner();
+            banner.setLayoutParams(blp);
+            col.addView(banner);
+        }
+        return col;
+    }
+
+    /** 首页滚动后显示紧凑导航条，回到顶部再隐藏（占位不变，不跳动）。 */
+    private void updateCompactBar() {
+        if (compactBar == null) return;
+        if (tab != 0) {
+            compactBar.setVisibility(View.VISIBLE);
+            return;
+        }
+        boolean scrolled = homeScroll != null && homeScroll.getScrollY() > Ui.dp(this, 84);
+        compactBar.setVisibility(scrolled ? View.VISIBLE : View.INVISIBLE);
     }
 
     private View buildMini() {
         mini = new LinearLayout(this);
         mini.setOrientation(LinearLayout.HORIZONTAL);
         mini.setGravity(Gravity.CENTER_VERTICAL);
-        mini.setPadding(Ui.dp(this, 10), Ui.dp(this, 7),
-                Ui.dp(this, 12), Ui.dp(this, 7));
-        mini.setBackground(Ui.roundTop(Ui.BG2, 12, this));
+        mini.setPadding(Ui.dp(this, 10), Ui.dp(this, 8),
+                Ui.dp(this, 12), Ui.dp(this, 8));
+        mini.setBackground(Ui.roundStroke(Ui.BG2, Ui.STROKE, 18, 1, this));
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.setMargins(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        mini.setLayoutParams(mlp);
         mini.setVisibility(View.GONE);
         mini.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -248,29 +339,33 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         });
 
         miniCover = new ImgView(this);
-        miniCover.radius(7);
-        miniCover.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+        miniCover.radius(12);
+        miniCover.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
         mini.addView(miniCover);
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        clp.leftMargin = Ui.dp(this, 10);
+        clp.leftMargin = Ui.dp(this, 12);
         col.setLayoutParams(clp);
 
-        miniTitle = Ui.text(this, "", 13f, Ui.TEXT);
+        miniTitle = Ui.bold(this, "", 14.5f, Ui.TEXT);
         miniTitle.setMaxLines(1);
         miniTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         col.addView(miniTitle);
 
-        miniSub = Ui.text(this, "", 11f, Ui.DIM2);
+        miniSub = Ui.text(this, "", 12f, Ui.DIM);
         miniSub.setMaxLines(1);
+        miniSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         col.addView(miniSub);
         mini.addView(col);
 
-        miniBtn = Ui.text(this, "▶", 18f, Ui.AMBER);
-        miniBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
+        miniBtn = Ui.text(this, "▶", 20f, Ui.AMBER);
+        miniBtn.setGravity(Gravity.CENTER);
+        miniBtn.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+        miniBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                Ui.dp(this, 44), Ui.dp(this, 44)));
         miniBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -279,8 +374,10 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         });
         mini.addView(miniBtn);
 
-        TextView next = Ui.text(this, "⏭", 16f, Ui.DIM);
-        next.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+        TextView next = Ui.text(this, "⏭", 18f, Ui.DIM);
+        next.setGravity(Gravity.CENTER);
+        next.setLayoutParams(new LinearLayout.LayoutParams(
+                Ui.dp(this, 40), Ui.dp(this, 44)));
         next.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -292,18 +389,24 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
     }
 
     private View buildTabs() {
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.addView(Ui.hline(this, Ui.STROKE));
+
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackgroundColor(Ui.BG2);
-        bar.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        bar.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
 
         String[] names = {"首页", "分类", "书架", "我的"};
-        String[] icons = {"🏠", "🗂", "📚", "⚙"};
+        // 语义清楚、形状简单的彩色符号：小朋友可直接按图找入口，不靠颜色单独区分。
+        String[] icons = {"🏡", "🧸", "📚", "😊"};
         for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
+            item.setMinimumHeight(Ui.dp(this, 48));
             item.setLayoutParams(new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             item.setOnClickListener(new View.OnClickListener() {
@@ -313,19 +416,21 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 }
             });
 
-            TextView ic = Ui.text(this, icons[i], 17f, Ui.DIM);
+            TextView ic = Ui.text(this, icons[i], 20f, Ui.DIM);
             ic.setGravity(Gravity.CENTER);
             item.addView(ic);
 
-            TextView t = Ui.text(this, names[i], 10.5f, Ui.DIM);
+            TextView t = Ui.text(this, names[i], 11.5f, Ui.DIM);
             t.setGravity(Gravity.CENTER);
+            t.setPadding(0, Ui.dp(this, 1), 0, 0);
             item.addView(t);
 
             tabs[i] = t;
             item.setTag(ic);
             bar.addView(item);
         }
-        return bar;
+        outer.addView(bar);
+        return outer;
     }
 
     private void selectTab(int i) {
@@ -340,10 +445,15 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 ((TextView) ic).setAlpha(on ? 1f : 0.55f);
             }
         }
+        if (compactTitle != null) {
+            if (i == 0) compactTitle.setText(KidMode.enabled() ? "🧸 拾音" : "拾音");
+            else compactTitle.setText(new String[]{"拾音", "分类", "书架", "我的"}[i]);
+        }
         if (i == 0) showHome();
         else if (i == 1) showCats();
         else if (i == 2) showShelf();
         else showMine();
+        updateCompactBar();
     }
 
     private void setPage(View v) {
@@ -390,11 +500,38 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
             List<com.shiyin.app.source.JsonSource.HomeSection> sections) {
         for (com.shiyin.app.source.JsonSource.HomeSection cached : sections) {
             Section section = new Section();
-            section.label = cached.label.length() == 0 ? source.name()
-                    : source.name() + " · " + cached.label;
+            // 推荐区块只显示内容主题，不暴露「源1 / 源3」这样的内部来源编号。
+            // 旧缓存里板块名带着来源前缀（「源1 · 听友推荐」），读出来时一并剥掉。
+            String label = stripSourcePrefix(cached.label);
+            section.label = label.length() == 0 ? "为你推荐" : label;
+            // 洛雪板块只会来自儿童关键词，缓存读回来时补回 kidSafe（该字段不落盘）。
+            if (source.id() != null && source.id().startsWith("lx_") && cached.books != null) {
+                for (Book book : cached.books) {
+                    if (book != null) book.kidSafe = true;
+                }
+            }
             section.books = cached.books;
             out.add(section);
         }
+    }
+
+    /** 去掉板块名里的来源前缀：「源1 · 听友推荐」→「听友推荐」，「酷我 · 热歌」→「热歌」。 */
+    private static String stripSourcePrefix(String raw) {
+        if (raw == null) return "";
+        String label = raw.trim();
+        int cut = label.indexOf(" · ");
+        if (cut <= 0) return label;
+        String head = label.substring(0, cut).trim();
+        if (head.length() > 1 && head.charAt(0) == '源'
+                && Character.isDigit(head.charAt(1))) {
+            return label.substring(cut + 3).trim();
+        }
+        for (Source installed : Sources.installed()) {
+            if (installed.name() != null && installed.name().equals(head)) {
+                return label.substring(cut + 3).trim();
+            }
+        }
+        return label;
     }
 
     private void showHome() {
@@ -408,6 +545,11 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             homeBody = Widgets.vbox(this);
             homeScroll.addView(homeBody);
+            homeScroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+                @Override public void onScrollChange(View v, int x, int y, int ox, int oy) {
+                    updateCompactBar();
+                }
+            });
             homePage.addView(homeScroll);
             List<Section> cached = new ArrayList<>();
             for (Source source : sources) {
@@ -420,7 +562,10 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         if (homePage.getParent() != content) setPage(homePage);
         if (sources.isEmpty()) return;
         if (homeLoading) {
-            if (homeBody.getChildCount() == 0) homeBody.addView(Widgets.loading(this, "正在加载推荐…"));
+            if (homeBody.getChildCount() == 0) {
+                homeBody.addView(buildHomeHeader());
+                homeBody.addView(Widgets.loading(this, "正在加载推荐…"));
+            }
             return;
         }
         boolean due = false;
@@ -437,6 +582,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         final LinearLayout target = homeBody;
         final ScrollView scroll = homeScroll;
         if (target.getChildCount() == 0) {
+            target.addView(buildHomeHeader());
             target.addView(Widgets.loading(this, "正在加载推荐…"));
         }
         Bg.run(() -> loadHome(sources), new Bg.Cb<List<Section>>() {
@@ -469,7 +615,15 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
 
     private static synchronized List<Section> loadHome(List<Source> sources) {
         List<Section> out = new ArrayList<>();
+        int lxUsed = 0;
+        // 普通模式首页直接采用懒人听书（lrts）的推荐：它是热榜/专题，点进去走跨源搜索。
+        // 只有青少年模式才换成白名单儿童分类，其他订阅源的通用推荐不混进首页。
+        boolean preferLrts = !KidMode.enabled();
+        boolean hasLrts = false;
+        for (Source s : sources) if ("lrts".equals(s.id())) hasLrts = true;
+        preferLrts = preferLrts && hasLrts;
         for (Source source : sources) {
+            if (preferLrts && !"lrts".equals(source.id())) continue;
             String version = sourceHomeVersion(source);
             Prefs.CachedHome cached = Prefs.cachedHome(source.id(), version);
             List<com.shiyin.app.source.JsonSource.HomeSection> sections = new ArrayList<>();
@@ -479,17 +633,29 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                     if (KidMode.enabled()) {
                         sections.addAll(kidHomeOf(source));
                     } else {
+                        List<com.shiyin.app.source.JsonSource.HomeSection> generic = new ArrayList<>();
                         if (source instanceof com.shiyin.app.source.JsonSource
                                 && ((com.shiyin.app.source.JsonSource) source).hasHome()) {
-                            sections.addAll(((com.shiyin.app.source.JsonSource) source).home());
+                            generic.addAll(((com.shiyin.app.source.JsonSource) source).home());
                         }
-                        if (sections.isEmpty() && source.hasCats()) {
+                        if (generic.isEmpty() && source.hasCats()) {
                             List<Cat> cats = source.cats();
                             if (!cats.isEmpty()) {
                                 List<Book> books = source.page(cats.get(0), 1).books;
-                                if (books != null && !books.isEmpty()) sections.add(
+                                if (books != null && !books.isEmpty()) generic.add(
                                         new com.shiyin.app.source.JsonSource.HomeSection("", books));
                             }
+                        }
+                        sections.addAll(generic);
+                    }
+                    // 洛雪渠道只有搜索能力（没有分类树 / 首页配置）：用儿童关键词组首页板块，
+                    // 这样只装了一个落雪源时首页也有内容。
+                    if (sections.isEmpty() && source.id() != null
+                            && source.id().startsWith("lx_") && lxUsed < LX_HOME_SOURCES) {
+                        List<com.shiyin.app.source.JsonSource.HomeSection> lx = lxHomeOf(source);
+                        if (!lx.isEmpty()) {
+                            sections.addAll(lx);
+                            lxUsed++;
                         }
                     }
                     Prefs.cacheHome(source.id(), version, sections, System.currentTimeMillis());
@@ -520,7 +686,10 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
             // 分类拿不到就当作这个源没有儿童内容，交给上层用缓存兜底。
             return out;
         }
-        List<Cat> allowed = KidMode.filterCategories(source.id(), raw);
+        // 关键：这里必须用 kidCategories 而不是 filterCategories ——
+        // filterCategories 在青少年模式关闭时会原样返回全部分类，
+        // 普通模式首页的「儿童专区」就会把有声小说/都市言情也当成儿童内容推出来。
+        List<Cat> allowed = KidMode.kidCategories(source.id(), raw);
         for (Cat cat : allowed) {
             try {
                 List<Book> books = source.page(cat, 1).books;
@@ -539,14 +708,64 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         return out;
     }
 
+    /**
+     * 洛雪渠道（没有分类树时）的兜底首页板块：固定儿童关键词各搜一页，标题过黑名单的留下。
+     */
+    private static List<com.shiyin.app.source.JsonSource.HomeSection> lxHomeOf(Source source) {
+        List<com.shiyin.app.source.JsonSource.HomeSection> out = new ArrayList<>();
+        for (String keyword : LX_HOME_KEYWORDS) {
+            try {
+                List<Book> books = source.search(keyword, 1);
+                if (books == null) continue;
+                List<Book> safe = new ArrayList<>();
+                for (Book book : books) {
+                    if (book == null || !KidMode.kidTitleAllowed(book.title)) continue;
+                    book.kidSafe = true;
+                    safe.add(book);
+                }
+                if (!safe.isEmpty()) {
+                    out.add(new com.shiyin.app.source.JsonSource.HomeSection(keyword, safe));
+                }
+            } catch (Exception ignored) {
+                // 单个关键词失败不影响其它板块。
+            }
+        }
+        return out;
+    }
+
     private void renderHome(LinearLayout body, List<Section> sections, boolean noSources) {
         body.removeAllViews();
+        body.addView(buildHomeHeader());
         if (noSources) {
             body.addView(Widgets.empty(this, "还没有内容源\n到「我的 → 内容源」添加在线订阅"));
             body.addView(retryButton());
         } else if (!sections.isEmpty()) {
-            for (Section section : sections) {
-                addBookSection(body, section.label, section.books, section.books.size());
+            // 1) 分类入口：儿童内容的分类做成两列卡片，像点菜一样点进去。
+            List<Cat> entries = KidMode.enabled() ? kidEntries() : new ArrayList<Cat>();
+            if (!entries.isEmpty()) addEntryGrid(body, entries, "选一个喜欢的");
+            // 2) 今日精选：第一本书做大卡，第一板块里就不再重复出现。
+            Section first = sections.get(0);
+            Book hero = first.books.isEmpty() ? null : first.books.get(0);
+            if (hero != null) {
+                body.addView(Widgets.sectionHeader(this, "今日精选", null, null));
+                LinearLayout wrap = Widgets.vbox(this);
+                wrap.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 4));
+                final Book hb = hero;
+                wrap.addView(Widgets.featureCard(this, hb,
+                        KidMode.enabled() ? "给小朋友" : "编辑推荐",
+                        new View.OnClickListener() {
+                            @Override public void onClick(View view) { searchForBook(hb); }
+                        }));
+                body.addView(wrap);
+            }
+            // 3) 各板块横向书卡。
+            for (int i = 0; i < sections.size(); i++) {
+                Section section = sections.get(i);
+                int skip = (i == 0 && hero != null) ? 1 : 0;
+                if (section.books.size() <= skip) continue;
+                List<Book> books = skip == 0 ? section.books
+                        : section.books.subList(skip, section.books.size());
+                addBookSection(body, section.label, books, books.size());
             }
             body.addView(Ui.spacer(this, 24));
         } else if (!homeLoading) {
@@ -558,16 +777,114 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         }
     }
 
+    /**
+     * 首页分类入口：只取白名单里的儿童分类（子分类优先，一个子分类就是一张卡）。
+     * 最多 8 张，两列四行。
+     */
+    private List<Cat> kidEntries() {
+        List<Cat> out = new ArrayList<>();
+        for (Source source : Sources.all()) {
+            if (!KidMode.hasKidContent(source.id())) continue;
+            List<Cat> roots = kidCatsOf(source);
+            for (Cat root : roots) {
+                if (root.children.isEmpty()) {
+                    out.add(root);
+                } else {
+                    for (Cat child : root.children) out.add(child);
+                }
+                if (out.size() >= 8) return out;
+            }
+        }
+        // 只有洛雪渠道时没有分类树：用儿童关键词当入口卡（id 带 kw: 前缀，点击走搜索）。
+        if (out.isEmpty() && KidMode.enabled()) {
+            for (Source source : Sources.all()) {
+                if (source.id() == null || !source.id().startsWith("lx_")) continue;
+                for (String keyword : LX_HOME_KEYWORDS) {
+                    out.add(new Cat(source.id(), "kw:" + keyword, keyword));
+                }
+                break;
+            }
+        }
+        return out;
+    }
+
+    /** 某个源的儿童分类（不论青少年模式开没开，都按白名单过滤）。 */
+    private static List<Cat> kidCatsOf(Source source) {
+        if (!(source instanceof com.shiyin.app.source.JsonSource) || !source.hasCats()) {
+            return new ArrayList<>();
+        }
+        List<Cat> raw = ((com.shiyin.app.source.JsonSource) source).cachedCategories();
+        if (raw == null || raw.isEmpty()) return new ArrayList<>();
+        return KidMode.kidCategories(source.id(), raw);
+    }
+
+    private void addEntryGrid(LinearLayout body, List<Cat> entries, String header) {
+        body.addView(Widgets.sectionHeader(this, header, null, null));
+        final String[] emojis = {"🧸", "📖", "🎵", "🌏", "🖍", "🎨", "🚀", "🌙"};
+        LinearLayout row = null;
+        for (int i = 0; i < entries.size(); i++) {
+            if (i % 2 == 0) {
+                row = Widgets.hbox(this);
+                row.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+                body.addView(row);
+            }
+            final Cat cat = entries.get(i);
+            int tint = i % Ui.TINTS.length;
+            View card = Widgets.entryCard(this, emojis[i % emojis.length], cat.name, "",
+                    Ui.TINTS[tint], Ui.TINT_INK[tint], new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            if (cat.id != null && cat.id.startsWith("kw:")) {
+                                startActivity(new Intent(MainActivity.this,
+                                        com.shiyin.app.ui.SearchActivity.class)
+                                        .putExtra("q", cat.id.substring(3)));
+                            } else {
+                                showCatBooks(cat);
+                            }
+                        }
+                    });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+            card.setLayoutParams(lp);
+            row.addView(card);
+            if (i == entries.size() - 1 && i % 2 == 0) {
+                // 单数张：补一个占位，最后一张卡不拉伸到整行。
+                View pad = new View(this);
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                        0, Ui.dp(this, 1), 1f);
+                plp.setMargins(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+                pad.setLayoutParams(plp);
+                row.addView(pad);
+            }
+        }
+    }
+
     private void addBookSection(LinearLayout body, String title, List<Book> books, int limit) {
         body.addView(Widgets.sectionHeader(this, title, null, null));
         LinearLayout row = Widgets.hbox(this);
         for (int i = 0; i < Math.min(limit, books.size()); i++) {
             final Book book = books.get(i);
-            row.addView(Widgets.bookCard(this, book, 96, new View.OnClickListener() {
-                @Override public void onClick(View view) { openBook(book); }
+            row.addView(Widgets.bookCard(this, book, Widgets.CARD_W, new View.OnClickListener() {
+                @Override public void onClick(View view) { searchForBook(book); }
             }));
         }
         body.addView(Widgets.hscroll(this, row));
+    }
+
+    /**
+     * 首页推荐点进去走搜索，而不是直接进某本书的详情：
+     * 推荐来自 lrts，但搜索在全部渠道（含洛雪）里找同名资源，哪个能播听哪个。
+     */
+    private void searchForBook(Book book) {
+        if (book == null) return;
+        String title = book.title == null ? "" : book.title.trim();
+        if (title.length() == 0) return;
+        if (!KidMode.allowsBook(book) && KidMode.enabled()) {
+            Ui.toast(this, "青少年模式下不显示这本书");
+            return;
+        }
+        startActivity(new Intent(this, com.shiyin.app.ui.SearchActivity.class)
+                .putExtra("q", title));
     }
 
     private View retryButton() {
@@ -580,7 +897,8 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 showHome();
             }
         });
-        box.addView(b);
+        box.addView(b, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return box;
     }
 
@@ -639,6 +957,10 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         emptyHint.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
         page.addView(emptyHint);
         if (!roots.isEmpty()) emptyHint.setVisibility(View.GONE);
+        // 只有洛雪渠道时没有分类树，这里放几行儿童主题关键词，点一下直接搜。
+        final LinearLayout keywordBox = Widgets.vbox(this);
+        keywordBox.setVisibility(View.GONE);
+        page.addView(keywordBox);
 
         // 分类用自定义行，直接建一个内部 adapter
         final android.widget.BaseAdapter adapter = new android.widget.BaseAdapter() {
@@ -663,15 +985,16 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 LinearLayout row = new LinearLayout(MainActivity.this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(Ui.dp(MainActivity.this, 16), Ui.dp(MainActivity.this, 14),
-                        Ui.dp(MainActivity.this, 16), Ui.dp(MainActivity.this, 14));
+                row.setMinimumHeight(Ui.dp(MainActivity.this, 64));
+                row.setPadding(Ui.dp(MainActivity.this, 20), Ui.dp(MainActivity.this, 12),
+                        Ui.dp(MainActivity.this, 20), Ui.dp(MainActivity.this, 12));
                 row.setBackground(Widgets.ripple(Ui.BG));
 
                 TextView ic = Ui.text(MainActivity.this, c.icon, 20f, Ui.TEXT);
                 ic.setGravity(Gravity.CENTER);
                 ic.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(MainActivity.this, 42),
                         Ui.dp(MainActivity.this, 42)));
-                ic.setBackground(Ui.round(0xFF1B2130, 10, MainActivity.this));
+                ic.setBackground(Ui.round(Ui.BG3, 12, MainActivity.this));
                 row.addView(ic);
 
                 LinearLayout col = Widgets.vbox(MainActivity.this);
@@ -680,7 +1003,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 clp.leftMargin = Ui.dp(MainActivity.this, 12);
                 col.setLayoutParams(clp);
 
-                TextView name = Ui.bold(MainActivity.this, c.name, 15f, Ui.TEXT);
+                TextView name = Ui.bold(MainActivity.this, c.name, 16.5f, Ui.TEXT);
                 col.addView(name);
 
                 String sub = Widgets.srcName(c.source)
@@ -731,11 +1054,27 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 adapter.notifyDataSetChanged();
                 if (roots.isEmpty()) {
                     emptyHint.setVisibility(View.VISIBLE);
-                    emptyHint.setText(KidMode.enabled()
-                            ? "当前订阅没有提供儿童分类\n可到「我的 → 青少年模式」关闭后查看全部分类"
-                            : "订阅尚未提供分类，可到「我的 → 刷新全部订阅」更新分类配置");
+                    boolean hasLx = false;
+                    for (Source source : Sources.all()) {
+                        if (source.id() != null && source.id().startsWith("lx_")) hasLx = true;
+                    }
+                    if (hasLx) {
+                        emptyHint.setText("落雪渠道没有分类，按下面的儿童主题找书");
+                        keywordBox.removeAllViews();
+                        keywordBox.addView(Widgets.sectionHeader(MainActivity.this,
+                                "儿童主题", null, null));
+                        for (final String kw : LX_HOME_KEYWORDS) {
+                            keywordBox.addView(keywordRow(kw));
+                        }
+                        keywordBox.setVisibility(View.VISIBLE);
+                    } else {
+                        emptyHint.setText(KidMode.enabled()
+                                ? "当前订阅没有提供儿童分类\n可到「我的 → 青少年模式」关闭后查看全部分类"
+                                : "订阅尚未提供分类，可到「我的 → 刷新全部订阅」更新分类配置");
+                    }
                 } else {
                     emptyHint.setVisibility(View.GONE);
+                    keywordBox.setVisibility(View.GONE);
                 }
             }
 
@@ -746,6 +1085,29 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 emptyHint.setOnClickListener(v -> showCats(true));
             }
         });
+    }
+
+    /** 分类页里的一行主题关键词，点了直接带关键词进搜索页。 */
+    private View keywordRow(final String keyword) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(Ui.dp(this, 56));
+        row.setPadding(Ui.dp(this, 20), Ui.dp(this, 14), Ui.dp(this, 20), Ui.dp(this, 14));
+        row.setBackground(Widgets.ripple(Ui.BG));
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, com.shiyin.app.ui.SearchActivity.class)
+                        .putExtra("q", keyword));
+            }
+        });
+        TextView t = Ui.text(this, "🔍   " + keyword, 16f, Ui.TEXT);
+        t.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(t);
+        TextView arrow = Ui.text(this, "›", 20f, Ui.DIM2);
+        row.addView(arrow);
+        return row;
     }
 
     private void showCatBooks(final Cat root) {
@@ -816,9 +1178,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                             for (int k = 0; k < chipBox.getChildCount(); k++) {
                                 TextView t = (TextView) chipBox.getChildAt(k);
                                 boolean on = k == idx;
-                                t.setTextColor(on ? 0xFF0B0E14 : Ui.DIM);
-                                t.setBackground(on ? Ui.round(Ui.AMBER, 14, MainActivity.this)
-                                        : Ui.round(Ui.BG3, 14, MainActivity.this));
+                                Widgets.setChipSelected(t, on);
                             }
                             loadCatPage(chips.get(idx), 1, adapter, state, more, lv);
                         }
@@ -982,14 +1342,14 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                     }
                 }));
 
-        body.addView(settingRow("音质", "320".equals(Prefs.quality()) ? "320 kbps" : "128 kbps",
+        body.addView(settingRow("Wi-Fi 音质", qualityModeLabel(),
                 new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        Prefs.setQuality("320".equals(Prefs.quality()) ? "128" : "320");
-                        showMine();
-                        Ui.toast(MainActivity.this, "已切换音质，下一集生效");
-                    }
+                    @Override public void onClick(View v) { showQualityModeDialog(); }
+                }));
+        body.addView(settingRow("蜂窝网络音质", "320".equals(Prefs.mobileQuality())
+                        ? "优先 320 kbps（不支持自动降档）" : "优先 128 kbps（省流量）",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showMobileQualityDialog(); }
                 }));
 
         body.addView(Widgets.sectionHeader(this, "内容源", null, null));
@@ -1634,21 +1994,55 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         }
     }
 
+    private String qualityModeLabel() {
+        String q = Prefs.quality();
+        if ("128".equals(q)) return "固定 128 kbps";
+        if ("320".equals(q)) return "固定 320 kbps（音源不支持会降档）";
+        return "自动最高（Wi-Fi）";
+    }
+
+    private void showQualityModeDialog() {
+        String[] labels = {"自动最高音质（Wi-Fi 下优先无损 / 最高档）",
+                "固定 128 kbps", "固定 320 kbps（不支持时自动降档）"};
+        String current = Prefs.quality();
+        int checked = "128".equals(current) ? 1 : ("320".equals(current) ? 2 : 0);
+        new AlertDialog.Builder(this).setTitle("Wi-Fi 音质")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.setQuality(which == 1 ? "128" : (which == 2 ? "320" : "auto"));
+                    dialog.dismiss();
+                    showMine();
+                    Ui.toast(MainActivity.this, "音质偏好已更新，下一集生效");
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void showMobileQualityDialog() {
+        String[] labels = {"128 kbps（省流量，推荐）", "320 kbps（优先高音质）"};
+        int checked = "320".equals(Prefs.mobileQuality()) ? 1 : 0;
+        new AlertDialog.Builder(this).setTitle("蜂窝网络音质")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.setMobileQuality(which == 1 ? "320" : "128");
+                    dialog.dismiss();
+                    showMine();
+                    Ui.toast(MainActivity.this, "蜂窝音质偏好已更新，下一集生效");
+                }).setNegativeButton("取消", null).show();
+    }
+
     private View settingRow(String title, String value, View.OnClickListener onClick) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+        row.setMinimumHeight(Ui.dp(this, 52));
+        row.setPadding(Ui.dp(this, 20), Ui.dp(this, 14), Ui.dp(this, 20), Ui.dp(this, 14));
         row.setBackground(Widgets.ripple(Ui.BG));
         row.setOnClickListener(onClick);
 
-        TextView t = Ui.text(this, title, 14f, Ui.TEXT);
+        TextView t = Ui.text(this, title, 16f, Ui.TEXT);
         t.setMaxLines(1);
         t.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         row.addView(t);
 
-        TextView v = Ui.text(this, value, 12.5f, Ui.DIM2);
+        TextView v = Ui.text(this, value, 13f, Ui.DIM);
         v.setGravity(Gravity.RIGHT);
         v.setMaxLines(1);
         v.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1671,7 +2065,9 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+        row.setMinimumHeight(Ui.dp(this, 56));
+        row.setPadding(Ui.dp(this, 20), Ui.dp(this, 12), Ui.dp(this, 20), Ui.dp(this, 12));
+        row.setBackground(Widgets.ripple(Ui.BG));
         row.setOnClickListener(v -> showSourceActions(s));
 
         boolean blocked = SourceHealth.isBlocked(s.id());
@@ -1695,8 +2091,8 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         col.setLayoutParams(clp);
 
-        col.addView(Ui.text(this, s.name(), 14f, blocked ? Ui.DIM2 : Ui.TEXT));
-        TextView d = Ui.text(this, stateLine, 11f, blocked ? Ui.RED : Ui.DIM2);
+        col.addView(Ui.text(this, s.name(), 15.5f, blocked ? Ui.DIM2 : Ui.TEXT));
+        TextView d = Ui.text(this, stateLine, 12.5f, blocked ? Ui.RED : Ui.DIM2);
         d.setMaxLines(2);
         col.addView(d);
         row.addView(col);
@@ -1705,7 +2101,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         TextView tag = Ui.text(this, blocked ? "已屏蔽" : (localLxTag ? "渠道" : "订阅"), 11f,
                 blocked ? Ui.RED : (localLxTag ? Ui.AMBER : Ui.TEAL));
         tag.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
-        tag.setBackground(Ui.round(blocked ? 0xFF2A1416 : (localLxTag ? 0xFF2A2110 : 0xFF10251F), 10, this));
+        tag.setBackground(Ui.round(blocked ? 0xFFFCE8E6 : (localLxTag ? 0xFFE3EFFD : 0xFFE4F3EA), 10, this));
         row.addView(tag);
         return row;
     }

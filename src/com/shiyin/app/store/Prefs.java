@@ -46,12 +46,29 @@ public final class Prefs {
 
     /* ---------------- 设置 ---------------- */
 
+    /**
+     * 码率模式：auto / 128 / 320。默认 auto：Wi-Fi 先试音源支持的最高音质，
+     * 蜂窝网络则走用户选择的蜂窝码率（默认 128）。保留旧版本 128/320 设置兼容。
+     */
     public static String quality() {
-        return sp.getString("quality", "128");
+        String q = sp.getString("quality", "auto");
+        if ("128".equals(q) || "320".equals(q) || "auto".equals(q)) return q;
+        return "auto";
     }
 
     public static void setQuality(String q) {
+        if (!"128".equals(q) && !"320".equals(q) && !"auto".equals(q)) q = "auto";
         sp.edit().putString("quality", q).apply();
+    }
+
+    /** 蜂窝网络偏好音质；仅允许 128/320，默认省流的 128 kbps。 */
+    public static String mobileQuality() {
+        String q = sp.getString("quality.mobile", "128");
+        return "320".equals(q) ? "320" : "128";
+    }
+
+    public static void setMobileQuality(String q) {
+        sp.edit().putString("quality.mobile", "320".equals(q) ? "320" : "128").apply();
     }
 
     /** 播放节点，远程配置会改它；拿不到就用内置默认。 */

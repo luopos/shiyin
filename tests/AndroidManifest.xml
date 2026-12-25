@@ -12,4 +12,6 @@
         android:targetPackage="com.shiyin.app" android:functionalTest="true" />
     <instrumentation android:name="com.shiyin.test.QualityAdaptiveTest" android:targetPackage="com.shiyin.app" android:functionalTest="true" />
     <instrumentation android:name="com.shiyin.test.ChapterSlicingTest" android:targetPackage="com.shiyin.app" android:functionalTest="true" />
+    <instrumentation android:name="com.shiyin.test.LxOnlyHomeTest" android:targetPackage="com.shiyin.app" android:functionalTest="true" />
+    <instrumentation android:name="com.shiyin.test.QualityPolicyTest" android:targetPackage="com.shiyin.app" android:functionalTest="true" />
 </manifest>

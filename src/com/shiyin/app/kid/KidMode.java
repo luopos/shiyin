@@ -352,6 +352,24 @@ public final class KidMode {
     }
 
     /**
+     * 无论青少年模式开关状态，始终返回内容白名单里的儿童分类。
+     * 用于普通模式首页的「儿童专区」；普通首页可以同时展示通用推荐和儿童专区，
+     * 但儿童专区绝不能因为模式关闭就退化成全量分类。
+     */
+    public static List<Cat> kidCategories(String sourceId, List<Cat> cats) {
+        List<Cat> out = new ArrayList<Cat>();
+        if (cats == null || cats.isEmpty()) return out;
+        String source = sourceId == null ? "" : sourceId;
+        Set<String> roots = ALLOWED_ROOTS.get(source);
+        Set<String> leaves = ALLOWED_LEAVES.get(source);
+        if (roots == null && leaves == null) return out;
+        for (int i = 0; i < cats.size(); i++) {
+            collect(cats.get(i), roots, leaves, out, 0);
+        }
+        return out;
+    }
+
+    /**
      * 分类过滤：输入某源的全部分类树，返回青少年模式应该显示的分类树。
      *
      * <p>青少年模式没开时原样深拷贝返回 —— 这样 UI 可以无脑调用，不怕把正常模式过滤空。
@@ -367,14 +385,7 @@ public final class KidMode {
             }
             return out;
         }
-        String source = sourceId == null ? "" : sourceId;
-        Set<String> roots = ALLOWED_ROOTS.get(source);
-        Set<String> leaves = ALLOWED_LEAVES.get(source);
-        if (roots == null && leaves == null) return out;
-        for (int i = 0; i < cats.size(); i++) {
-            collect(cats.get(i), roots, leaves, out, 0);
-        }
-        return out;
+        return kidCategories(sourceId, cats);
     }
 
     private static void collect(Cat cat, Set<String> roots, Set<String> leaves,
@@ -424,7 +435,11 @@ public final class KidMode {
         if (!enabled()) return true;
         if (book == null) return false;
         String source = book.source == null ? "" : book.source;
-        if (!isKidSource(source)) return false;
+        if (!isKidSource(source)) {
+            // 洛雪渠道没有分类树，白名单管不到：只有通过儿童关键词取回、
+            // 打了 kidSafe 标记且标题过了黑名单的书才放行（见 MainActivity#lxHomeOf）。
+            return book.kidSafe && !blockedTitle(book.title);
+        }
         return !blockedTitle(book.title);
     }
 
@@ -504,6 +519,25 @@ public final class KidMode {
             if (allowsBook(book)) out.add(book);
         }
         return out;
+    }
+
+    /**
+     * 这个源有没有登记过儿童内容（白名单里有没有它）。
+     *
+     * <p>首页用它在通用推荐之前插一段「儿童专区」，即使青少年模式没开，
+     * 首页也优先给孩子看到合适的内容；没有登记的源直接跳过，不发请求。
+     */
+    public static boolean hasKidContent(String sourceId) {
+        return sourceId != null && isKidSource(sourceId);
+    }
+
+    /**
+     * 没有分类树的源（洛雪渠道）用：标题非空且不命中黑名单就算过关。
+     * 这是关键词检索结果的准入线，比分类白名单弱，所以调用方必须限定关键词，
+     * 并把结果打上 {@code Book.kidSafe} 标记，其它入口（全站搜索、书架）仍不放行。
+     */
+    public static boolean kidTitleAllowed(String title) {
+        return title != null && title.trim().length() > 0 && !blockedTitle(title);
     }
 
     /** 首页是否允许展示通用推荐（青少年模式下 false，UI 改用儿童分类书目）。 */

@@ -399,7 +399,7 @@ public class PlayerService extends Service implements Player.Listener {
         if (content != null) builder.setContentIntent(content);
         NotiCompat.setLargeIcon(builder, artwork);
         NotiCompat.setShowWhen(builder, false);
-        NotiCompat.setColor(builder, 0xFFF5A524);
+        NotiCompat.setColor(builder, com.shiyin.app.util.Ui.AMBER);
         NotiCompat.setTransportCategory(builder);
         NotiCompat.setMediaStyle(builder, session.token(), 0, 1, 2);
         return builder.build();
