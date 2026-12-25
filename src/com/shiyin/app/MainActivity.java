@@ -1016,8 +1016,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                     "每 " + (Subscriptions.CACHE_MAX_AGE_MS / 3600000L) + " 小时自动更新，首页优先读本地",
                     v -> refreshAllSubscriptions()));
         }
-        body.addView(settingRow("洛雪脚本设置",
-                LxPluginManager.list().size() + " 个脚本 · 精准搜索" + (Prefs.lxPreciseSearch() ? "开" : "关"),
+        body.addView(settingRow("洛雪脚本设置", lxScriptSummary(),
                 v -> showLxPlugins()));
         body.addView(settingRow("播放源定时测试", healthSummary(),
                 v -> showHealthSettings()));
@@ -1239,6 +1238,16 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
     }
 
     private static final int REQ_LX_FILE = 7713;
+
+    /** 洛雪脚本摘要：全部停用时明确提示，否则用户看不到「渠道消失」的原因。 */
+    private String lxScriptSummary() {
+        List<LxPluginManager.Plugin> plugins = LxPluginManager.list();
+        int off = 0;
+        for (LxPluginManager.Plugin p : plugins) if (!p.enabled) off++;
+        String base = plugins.size() + " 个脚本 · 精准搜索" + (Prefs.lxPreciseSearch() ? "开" : "关");
+        if (off > 0) base += " · " + off + " 个已停用（渠道不显示）";
+        return base;
+    }
 
     private void showLxPlugins() {
         final List<LxPluginManager.Plugin> plugins = LxPluginManager.list();

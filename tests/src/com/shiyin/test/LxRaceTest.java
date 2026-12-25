@@ -53,8 +53,14 @@ public final class LxRaceTest extends Instrumentation {
 
             // 隔离设备上已有的脚本，避免干扰竞速结果
             List<LxPluginManager.Plugin> preExisting = LxPluginManager.list();
+            // 注意：setEnabled 会就地改写 Plugin.enabled，必须先记下原始开关状态，
+            // 否则收尾时按 p.enabled 判断会以为「原本就是关的」，把用户脚本永久停用。
+            java.util.List<String> wasEnabledIds = new ArrayList<>();
             for (LxPluginManager.Plugin p : preExisting) {
-                if (p.enabled) LxPluginManager.setEnabled(p.id, false);
+                if (p.enabled) {
+                    wasEnabledIds.add(p.id);
+                    LxPluginManager.setEnabled(p.id, false);
+                }
             }
             LxPluginManager.Plugin slow = null;
             LxPluginManager.Plugin fast = null;
@@ -81,9 +87,7 @@ public final class LxRaceTest extends Instrumentation {
             } finally {
                 if (slow != null) LxPluginManager.remove(slow.id);
                 if (fast != null) LxPluginManager.remove(fast.id);
-                for (LxPluginManager.Plugin p : preExisting) {
-                    if (p.enabled) LxPluginManager.setEnabled(p.id, true);
-                }
+                for (String id : wasEnabledIds) LxPluginManager.setEnabled(id, true);
             }
             Bundle out = new Bundle();
             out.putString("result", results.toString());

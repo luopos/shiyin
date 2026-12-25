@@ -140,7 +140,8 @@ public final class LxPluginManager {
     private static void saveIndex() throws Exception {
         JSONArray arr = new JSONArray();
         for (Plugin p : PLUGINS.values()) arr.put(p.toJson());
-        prefs().edit().putString(KEY_LIST, arr.toString()).apply();
+        // 用 commit() 同步落盘：脚本启用状态一旦写丢，用户会看到「渠道凭空消失」且无法自查。
+        prefs().edit().putString(KEY_LIST, arr.toString()).commit();
     }
 
     /** 每个平台只注册一个搜索渠道；同一渠道下所有启用的脚本在播放时并发竞速。 */
@@ -298,13 +299,11 @@ public final class LxPluginManager {
         // 同来源链接的旧版本脚本（内容哈希不同）直接替换，避免同一来源留下两份。
         String url = sourceUrl == null ? "" : sourceUrl.trim();
         List<String> oldSameUrl = new ArrayList<>();
-        boolean wasEnabled = true;
         for (Map.Entry<String, Plugin> e : PLUGINS.entrySet()) {
             Plugin q = e.getValue();
             if (url.length() > 0 && url.equals(q.sourceUrl) && !id.equals(q.id)) {
                 oldSameUrl.add(q.id);
             }
-            if (url.length() > 0 && url.equals(q.sourceUrl)) wasEnabled = q.enabled;
         }
         for (String oldId : oldSameUrl) {
             closeRuntime(oldId);
@@ -315,8 +314,14 @@ public final class LxPluginManager {
         }
         closeRuntime(id);
         Plugin old = PLUGINS.get(id);
-        Plugin p = new Plugin(id, name, version, author, description,
-                old != null ? old.enabled : wasEnabled, sources);
+        // 同 id 覆盖：内容变了就按「重新导入」处理，默认启用。
+        // 否则用户重新导入一个之前停用过的脚本，渠道会继续不出现，且没有提示。
+        boolean enabled = true;
+        if (old != null && old.sources != null && sources != null
+                && old.sources.toString().equals(sources.toString())) {
+            enabled = old.enabled;
+        }
+        Plugin p = new Plugin(id, name, version, author, description, enabled, sources);
         p.filePath = target.getAbsolutePath();
         p.sourceUrl = url;
         PLUGINS.put(id, p);

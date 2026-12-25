@@ -1208,6 +1208,10 @@ public class TvMainActivity extends Activity {
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showTvHealthSettings(); }
                 }));
+        String lxSummary = lxScriptSummaryTv();
+        if (lxSummary.length() > 0) {
+            body.addView(TvWidgets.hint(this, lxSummary));
+        }
 
         List<Subscriptions.ManageEntry> subs = Subscriptions.manageEntries();
         if (!subs.isEmpty()) {
@@ -1476,6 +1480,18 @@ public class TvMainActivity extends Activity {
                         com.shiyin.app.source.SourceHealth.intervalMs()) + " 自动测" : "已关闭";
         String last = com.shiyin.app.source.SourceHealth.lastSummary();
         return last.length() > 0 ? auto + " · " + last : auto;
+    }
+
+    /** 洛雪脚本状态提示：脚本全部停用时渠道不会出现，这里明确说出来。 */
+    private String lxScriptSummaryTv() {
+        java.util.List<com.shiyin.app.lx.LxPluginManager.Plugin> plugins =
+                com.shiyin.app.lx.LxPluginManager.list();
+        if (plugins.isEmpty()) return "";
+        int off = 0;
+        for (com.shiyin.app.lx.LxPluginManager.Plugin p : plugins) if (!p.enabled) off++;
+        if (off <= 0) return "";
+        return "洛雪音源脚本 " + plugins.size() + " 个，其中 " + off
+                + " 个已停用（对应渠道不会出现在搜索里）";
     }
 
     private void showTvSourceActions(final Source s) {
