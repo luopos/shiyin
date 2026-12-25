@@ -36,6 +36,9 @@ public class TvApp extends Application {
         }
         // 断网也能用：先把磁盘里的订阅注册成源，再在后台按周期静默刷新。
         Subscriptions.reload();
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            initLxCompat(this);
+        }
         Bg.fire(new Runnable() {
             @Override
             public void run() {
@@ -46,5 +49,10 @@ public class TvApp extends Application {
                 }
             }
         });
+    }
+
+    @android.annotation.TargetApi(24)
+    private static void initLxCompat(android.app.Application app) {
+        com.shiyin.app.lx.LxPluginManager.init(app);
     }
 }

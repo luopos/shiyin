@@ -22,7 +22,8 @@ APKSIGNER="$BT/apksigner.bat"
 [ -f "$APKSIGNER" ] || APKSIGNER="$BT/apksigner"
 
 for file in "$AAPT2" "$BT/lib/d8.jar" "$ZIPALIGN" "$APKSIGNER" \
-    "$PLATFORM/android.jar" "$JAVAC" "$JAVA" "$JAR" "$KEYTOOL"; do
+    "$PLATFORM/android.jar" "$JAVAC" "$JAVA" "$JAR" "$KEYTOOL" \
+    ../libs/quickjs-classes.jar ../libs/jsoup.jar; do
     [ -f "$file" ] || { echo "缺少构建依赖：$file" >&2; exit 1; }
 done
 for tool in find sort grep; do
@@ -34,9 +35,9 @@ command -v python >/dev/null 2>&1 || PYTHON=python3
 command -v "$PYTHON" >/dev/null 2>&1 || { echo "缺少 python/python3" >&2; exit 1; }
 # AppUpdate 的 HTML 兜底依赖 jsoup，TV 端复用同一份实现，classpath 也要带上
 if command -v cygpath >/dev/null; then
-    CP="$(cygpath -m "$PLATFORM/android.jar");$(cygpath -m "$PWD/../libs/jsoup.jar")"
+    CP="$(cygpath -m "$PLATFORM/android.jar");$(cygpath -m "$PWD/../libs/jsoup.jar");$(cygpath -m "$PWD/../libs/quickjs-classes.jar")"
 else
-    CP="$PLATFORM/android.jar:$PWD/../libs/jsoup.jar"
+    CP="$PLATFORM/android.jar:$PWD/../libs/jsoup.jar:$PWD/../libs/quickjs-classes.jar"
 fi
 abspath() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
@@ -56,6 +57,10 @@ SHARED=(
     "../src/com/shiyin/app/source/Sources.java"
     "../src/com/shiyin/app/source/Subscriptions.java"
     "../src/com/shiyin/app/source/ChapterRepository.java"
+    "../src/com/shiyin/app/lx/LxRuntime.java"
+    "../src/com/shiyin/app/lx/LxPluginManager.java"
+    "../src/com/shiyin/app/lx/LxPlatformSource.java"
+    "../src/com/shiyin/app/lx/LxPlatformSearch.java"
     "../src/com/shiyin/app/store/Prefs.java"
     "../src/com/shiyin/app/net/Http.java"
     "../src/com/shiyin/app/net/AppUpdate.java"
@@ -128,7 +133,8 @@ echo "== 4/7 生成 DEX（d8 --min-api 16） =="
 "$JAVA" -Xmx1536M -cp "$(abspath "$BT/lib/d8.jar")" com.android.tools.r8.D8 \
     --lib "$(abspath "$PLATFORM/android.jar")" --min-api 16 \
     --output "$(abspath "$PWD/$OUT/dex")" \
-    "$(abspath "$PWD/$OUT/program.jar")" "$(abspath "$PWD/../libs/jsoup.jar")"
+    "$(abspath "$PWD/$OUT/program.jar")" "$(abspath "$PWD/../libs/jsoup.jar")" \
+    "$(abspath "$PWD/../libs/quickjs-classes.jar")"
 
 echo "== 5/7 封装 APK =="
 TV_OUT_DIR="$OUT" "$PYTHON" - <<'PY'
@@ -144,6 +150,8 @@ if not dex_files:
 with zipfile.ZipFile(out / 'unsigned.apk', 'a', zipfile.ZIP_DEFLATED) as archive:
     for dex in dex_files:
         archive.write(dex, dex.name)
+    for so in sorted(Path('../libs/quickjs-jni').glob('*/*.so')):
+        archive.write(so, 'lib/' + so.parent.name + '/' + so.name)
 PY
 
 echo "== 6/7 对齐 =="

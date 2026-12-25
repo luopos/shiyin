@@ -21,6 +21,8 @@ public final class Sources {
     private static final Map<String, Source> MAP = new LinkedHashMap<>();
     /** 订阅来源的 id，刷新/删除订阅时只清理这些，不动其它注入的源。 */
     private static final Set<String> SUBSCRIBED = new LinkedHashSet<>();
+    /** App 本地导入的音源入口（如洛雪脚本适配器），不随在线订阅刷新或删除。 */
+    private static final Set<String> LOCAL = new LinkedHashSet<>();
 
     static {
         // 版权考虑：以下四个内置源在公开版停用。
@@ -46,6 +48,18 @@ public final class Sources {
             if (s == null) continue;
             MAP.put(s.id(), s);
             SUBSCRIBED.add(s.id());
+        }
+    }
+
+    /** 注册 App 本地内容源；与在线订阅互相独立。 */
+    public static synchronized void setLocalSources(List<Source> sources) {
+        for (String id : new ArrayList<>(LOCAL)) MAP.remove(id);
+        LOCAL.clear();
+        if (sources == null) return;
+        for (Source s : sources) {
+            if (s == null) continue;
+            MAP.put(s.id(), s);
+            LOCAL.add(s.id());
         }
     }
 

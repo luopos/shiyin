@@ -22,6 +22,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.shiyin.app.kid.KidMode;
+import com.shiyin.app.lx.LxPluginManager;
 import com.shiyin.app.model.Book;
 import com.shiyin.app.model.Cat;
 import com.shiyin.app.net.AppUpdate;
@@ -1013,6 +1014,12 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                     "每 " + (Subscriptions.CACHE_MAX_AGE_MS / 3600000L) + " 小时自动更新，首页优先读本地",
                     v -> refreshAllSubscriptions()));
         }
+        List<com.shiyin.app.lx.LxPluginManager.Plugin> lxPlugins =
+                com.shiyin.app.lx.LxPluginManager.list();
+        body.addView(settingRow("洛雪音源兼容（App本地）",
+                lxPlugins.isEmpty() ? "导入洛雪 .js 音源，增加独立搜索入口"
+                        : lxPlugins.size() + " 个本地脚本 · 在线订阅不受影响",
+                v -> showLxPlugins()));
 
         body.addView(Widgets.sectionHeader(this, "其他", null, null));
         body.addView(settingRow("清空图片缓存", "", new View.OnClickListener() {
@@ -1228,6 +1235,135 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                         showPasswordError("修改失败");
                     }
                 }).show();
+    }
+
+    private static final int REQ_LX_FILE = 7713;
+
+    private void showLxPlugins() {
+        final List<LxPluginManager.Plugin> plugins = LxPluginManager.list();
+        List<String> labels = new ArrayList<>();
+        labels.add("从链接导入 .js 音源");
+        labels.add("从本机选择 .js 文件");
+        for (LxPluginManager.Plugin p : plugins) {
+            labels.add((p.enabled ? "✓ " : "停用 ") + p.name + (p.version.length() > 0 ? " v" + p.version : "")
+                    + "\n" + p.platformsLabel());
+        }
+        new AlertDialog.Builder(this).setTitle("洛雪音源兼容（仅 App 本地）")
+                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                    if (which == 0) promptImportLxUrl();
+                    else if (which == 1) pickLxFile();
+                    else showLxPluginActions(plugins.get(which - 2));
+                })
+                .setNegativeButton("关闭", null).show();
+    }
+
+    private void promptImportLxUrl() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("https://…/source.js");
+        input.setTextColor(Ui.TEXT);
+        input.setHintTextColor(Ui.DIM2);
+        LinearLayout box = new LinearLayout(this);
+        int side = Ui.dp(this, 20);
+        box.setPadding(side, Ui.dp(this, 8), side, 0);
+        box.addView(input);
+        new AlertDialog.Builder(this).setTitle("导入洛雪音源脚本")
+                .setMessage("脚本会在 App 本地 WebView 沙箱执行，在线订阅不会改变。")
+                .setView(box).setNegativeButton("取消", null)
+                .setPositiveButton("导入", (d, w) -> {
+                    String url = input.getText().toString().trim();
+                    if (url.length() > 0) runImportLx(() -> LxPluginManager.importFromUrl(url));
+                }).show();
+    }
+
+    private void pickLxFile() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            startActivityForResult(intent, REQ_LX_FILE);
+        } catch (ActivityNotFoundException e) {
+            Ui.toast(this, "当前设备没有文件选择器，请改用链接导入");
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_LX_FILE && resultCode == RESULT_OK && data != null) {
+            final Uri uri = data.getData();
+            if (uri != null) runImportLx(() -> LxPluginManager.importFromUri(this, uri));
+        }
+    }
+
+    private interface LxImportTask {
+        LxPluginManager.Plugin run() throws Exception;
+    }
+
+    private void runImportLx(LxImportTask task) {
+        Ui.toast(this, "正在本地沙箱校验音源…");
+        Bg.run(task::run, new Bg.Cb<LxPluginManager.Plugin>() {
+            @Override public void ok(LxPluginManager.Plugin p) {
+                if (isFinishing() || isDestroyed()) return;
+                Ui.toast(MainActivity.this, "已导入，并注册 " + p.sourceCount() + " 个搜索入口");
+                showLxPluginActions(p);
+            }
+            @Override public void fail(Exception e) {
+                if (isFinishing() || isDestroyed()) return;
+                new AlertDialog.Builder(MainActivity.this).setTitle("音源导入失败")
+                        .setMessage(e.getMessage() == null ? "脚本无法初始化" : e.getMessage())
+                        .setPositiveButton("知道了", null).show();
+            }
+        });
+    }
+
+    private void showLxPluginActions(final LxPluginManager.Plugin p) {
+        String[] actions = {"自检链路（搜索→目录→取链→拉流）", p.enabled ? "停用（保留脚本）" : "重新启用", "删除脚本"};
+        new AlertDialog.Builder(this)
+                .setTitle(p.name + (p.version.length() > 0 ? " v" + p.version : ""))
+                .setMessage("已声明：\n" + p.platformsLabel() + "\n\n导入后已出现在搜索页的对应平台入口中。")
+                .setItems(actions, (d, which) -> {
+                    if (which == 0) runLxSelfTest(p);
+                    else if (which == 1) toggleLxPlugin(p);
+                    else confirmDeleteLx(p);
+                })
+                .setNegativeButton("返回", null).setOnDismissListener(d -> showMine()).show();
+    }
+
+    private void runLxSelfTest(final LxPluginManager.Plugin p) {
+        Ui.toast(this, "正在实测搜索、取链与拉流…");
+        Bg.run(() -> LxPluginManager.test(p.id), new Bg.Cb<String>() {
+            @Override public void ok(String s) {
+                if (isFinishing() || isDestroyed()) return;
+                new AlertDialog.Builder(MainActivity.this).setTitle("链路自检成功")
+                        .setMessage(s).setPositiveButton("知道了", null).show();
+            }
+            @Override public void fail(Exception e) {
+                if (isFinishing() || isDestroyed()) return;
+                new AlertDialog.Builder(MainActivity.this).setTitle("链路自检未通过")
+                        .setMessage(e.getMessage() == null ? "脚本当前通道不可用" : e.getMessage())
+                        .setPositiveButton("知道了", null).show();
+            }
+        });
+    }
+
+    private void toggleLxPlugin(LxPluginManager.Plugin p) {
+        Bg.run(() -> { LxPluginManager.setEnabled(p.id, !p.enabled); return true; }, new Bg.Cb<Boolean>() {
+            @Override public void ok(Boolean v) { showMine(); }
+            @Override public void fail(Exception e) { Ui.toast(MainActivity.this, e.getMessage()); }
+        });
+    }
+
+    private void confirmDeleteLx(LxPluginManager.Plugin p) {
+        new AlertDialog.Builder(this).setTitle("删除这个本地音源？")
+                .setMessage(p.name + "\n只删除 App 里的脚本与对应搜索入口，不影响在线订阅。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", (d, w) -> Bg.run(() -> {
+                    LxPluginManager.remove(p.id);
+                    return true;
+                }, new Bg.Cb<Boolean>() {
+                    @Override public void ok(Boolean v) { showMine(); }
+                    @Override public void fail(Exception e) { Ui.toast(MainActivity.this, e.getMessage()); }
+                })).show();
     }
 
     private void promptAddSubscription() {
@@ -1505,9 +1641,10 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         col.addView(d);
         row.addView(col);
 
-        TextView tag = Ui.text(this, "订阅", 11f, Ui.TEAL);
+        boolean localLx = s.id().startsWith("lx_");
+        TextView tag = Ui.text(this, localLx ? "本地" : "订阅", 11f, localLx ? Ui.AMBER : Ui.TEAL);
         tag.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
-        tag.setBackground(Ui.round(0xFF10251F, 10, this));
+        tag.setBackground(Ui.round(localLx ? 0xFF2A2110 : 0xFF10251F, 10, this));
         row.addView(tag);
         return row;
     }

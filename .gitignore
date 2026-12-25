@@ -9,6 +9,7 @@ tv/build-*/
 *.class
 *.jar
 !libs/jsoup.jar
+!libs/quickjs-classes.jar
 
 # 本地签名、凭据与发布产物
 .env

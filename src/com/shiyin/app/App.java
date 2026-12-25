@@ -28,6 +28,8 @@ public class App extends Application {
         KidMode.init(this);
         // 订阅清单先用本地缓存注册：断网能用，启动也不用等网络。
         Subscriptions.reload();
+        // 本地导入的洛雪音源单独注册，不写入在线订阅。
+        com.shiyin.app.lx.LxPluginManager.init(this);
         // 缓存超过有效期的才在后台静默刷新一次，失败就算了，不打扰用户。
         Bg.fire(new Runnable() {
             @Override

@@ -23,15 +23,15 @@ APKSIGNER="$BT/apksigner.bat"
 
 # 依赖在清理旧产物之前一次检查完，避免编到一半才报错。
 for file in "$AAPT2" "$BT/lib/d8.jar" "$ZIPALIGN" "$APKSIGNER" \
-    "$PLATFORM/android.jar" "$JAVAC" "$JAVA" "$JAR" "$KEYTOOL" libs/jsoup.jar; do
+    "$PLATFORM/android.jar" "$JAVAC" "$JAVA" "$JAR" "$KEYTOOL" libs/jsoup.jar libs/quickjs-classes.jar; do
     [ -f "$file" ] || { echo "缺少构建依赖：$file" >&2; exit 1; }
 done
 for tool in python find sort; do
     command -v "$tool" >/dev/null || { echo "缺少命令：$tool" >&2; exit 1; }
 done
 # 非 Windows 才需要 cygpath；Windows 上 javac 的 classpath 必须用 Windows 路径 + 分号。
-if command -v cygpath >/dev/null; then CP="$(cygpath -m "$PLATFORM/android.jar");$(cygpath -m "$PWD/libs/jsoup.jar")"
-else CP="$PLATFORM/android.jar:$PWD/libs/jsoup.jar"; fi
+if command -v cygpath >/dev/null; then CP="$(cygpath -m "$PLATFORM/android.jar");$(cygpath -m "$PWD/libs/jsoup.jar");$(cygpath -m "$PWD/libs/quickjs-classes.jar")"
+else CP="$PLATFORM/android.jar:$PWD/libs/jsoup.jar:$PWD/libs/quickjs-classes.jar"; fi
 abspath() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 
 OUT=build
@@ -60,7 +60,8 @@ echo "== 4/7 生成 DEX =="
 "$JAVA" -Xmx1024M -cp "$(abspath "$BT/lib/d8.jar")" com.android.tools.r8.D8 \
     --lib "$(abspath "$PLATFORM/android.jar")" --min-api 24 \
     --output "$(abspath "$PWD/$OUT/dex")" \
-    "$(abspath "$PWD/$OUT/program.jar")" "$(abspath "$PWD/libs/jsoup.jar")"
+    "$(abspath "$PWD/$OUT/program.jar")" "$(abspath "$PWD/libs/jsoup.jar")" \
+    "$(abspath "$PWD/libs/quickjs-classes.jar")"
 
 echo "== 5/7 封装 APK =="
 python - <<'PY'
@@ -75,6 +76,8 @@ if not dex_files:
 with zipfile.ZipFile(out / 'unsigned.apk', 'a', zipfile.ZIP_DEFLATED) as archive:
     for dex in dex_files:
         archive.write(dex, dex.name)
+    for so in sorted(Path('libs/quickjs-jni').glob('*/*.so')):
+        archive.write(so, 'lib/' + so.parent.name + '/' + so.name)
 PY
 
 echo "== 6/7 对齐 =="
