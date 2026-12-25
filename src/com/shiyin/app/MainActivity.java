@@ -118,6 +118,8 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
     protected void onResume() {
         super.onResume();
         refreshMini();
+        // 详情页可能刚加入/移出书架；主 Activity 仍在栈中，返回时需重读持久化书架并重建页。
+        if (tab == 2) showShelf();
     }
 
     @Override
