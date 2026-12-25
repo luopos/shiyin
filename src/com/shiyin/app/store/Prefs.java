@@ -65,6 +65,15 @@ public final class Prefs {
         }
     }
 
+    /** 洛雪兼容层：精准搜索（按标题相关性排序并过滤无关结果），默认开。 */
+    public static boolean lxPreciseSearch() {
+        return sp.getBoolean("lx.precise", true);
+    }
+
+    public static void setLxPreciseSearch(boolean on) {
+        sp.edit().putBoolean("lx.precise", on).apply();
+    }
+
     public static long lastSync() {
         return sp.getLong("lastSync", 0L);
     }

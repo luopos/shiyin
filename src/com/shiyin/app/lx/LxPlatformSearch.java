@@ -3,6 +3,7 @@ package com.shiyin.app.lx;
 import com.shiyin.app.model.Book;
 import com.shiyin.app.net.Http;
 import com.shiyin.app.source.Source;
+import com.shiyin.app.store.Prefs;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -10,6 +11,7 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,15 +56,87 @@ public final class LxPlatformSearch {
         String kw = keyword == null ? "" : keyword.trim();
         if (kw.length() == 0) return new ArrayList<>();
         int pn = Math.max(1, page);
+        List<Book> raw;
         switch (platform) {
-            case "kw": return searchKuwoAlbums(kw, pn);
-            case "tx": return searchQqAlbums(kw, pn);
-            case "wy": return searchNeteaseAlbums(kw, pn);
-            case "kg": return searchKugouAlbums(kw, pn);
-            case "mg": return searchMigu(kw, pn); // 咪咕暂无公开专辑曲目接口，保留单曲
-            case "xm": return searchXmAlbums(kw, pn);
+            case "kw": raw = searchKuwoAlbums(kw, pn); break;
+            case "tx": raw = searchQqAlbums(kw, pn); break;
+            case "wy": raw = searchNeteaseAlbums(kw, pn); break;
+            case "kg": raw = searchKugouAlbums(kw, pn); break;
+            case "mg": raw = searchMigu(kw, pn); break; // 咪咕暂无公开专辑曲目接口，保留单曲
+            case "xm": raw = searchXmAlbums(kw, pn); break;
             default: throw new IOException("暂不支持搜索平台：" + platform);
         }
+        return Prefs.lxPreciseSearch() ? precise(kw, raw) : raw;
+    }
+
+    /**
+     * 精准搜索：按标题与关键词的相关性打分排序，过滤「影视原声/主题曲/插曲」等噪音，
+     * 并把多集有声书（songNum 大）优先。音乐平台模糊搜索会把同名歌曲、原声带排在前面，
+     * 这里按书名意图重新排序，减少翻找。
+     */
+    static List<Book> precise(String kw, List<Book> raw) {
+        if (raw == null || raw.isEmpty()) return raw == null ? new ArrayList<>() : raw;
+        String k = norm(kw);
+        List<Scored> list = new ArrayList<>();
+        for (Book b : raw) {
+            String title = norm(b.title);
+            String author = norm(b.author);
+            int score = 0;
+            if (title.equals(k)) score = 1000;
+            else if (title.startsWith(k)) score = 800 - Math.min(title.length() - k.length(), 200);
+            else if (title.contains(k)) score = 600 - Math.min(title.indexOf(k) * 4, 200);
+            else if (k.length() >= 2 && title.length() >= 2 && title.indexOf(k.charAt(0)) >= 0) {
+                // 关键词首字命中且作者或标题有较高重合
+                int overlap = 0;
+                for (int i = 0; i < k.length() && i < title.length(); i++) {
+                    if (title.charAt(i) == k.charAt(i)) overlap++;
+                }
+                score = overlap * 40;
+            }
+            if (author.contains(k)) score += 60;
+            // 精准模式：过滤「原声带/主题曲/插曲/伴奏」等音乐噪音（关掉开关可看全部）
+            if (isNoise(title)) continue;
+            // 多集有声书优先
+            if (b.songNum >= 8) score += Math.min(b.songNum, 200) / 4;
+            // 标题/作者完全不含关键词，且不是多集有声书的，直接过滤
+            boolean matched = title.contains(k) || author.contains(k)
+                    || (k.length() >= 2 && score >= 120);
+            if (!matched && b.songNum < 8) continue;
+            list.add(new Scored(b, score));
+        }
+        Collections.sort(list, (a, b) -> {
+            int c = Integer.compare(b.score, a.score);
+            if (c != 0) return c;
+            return Integer.compare(b.book.songNum, a.book.songNum);
+        });
+        List<Book> out = new ArrayList<>();
+        for (Scored s : list) out.add(s.book);
+        return out;
+    }
+
+    private static final String[] NOISE = {
+        "原声", "主题曲", "片尾曲", "片头曲", "插曲", "伴奏", "ost", "soundtrack", "配乐", "纯音乐", "bgm"
+    };
+
+    private static boolean isNoise(String normTitle) {
+        for (String n : NOISE) if (normTitle.contains(n)) return true;
+        return false;
+    }
+
+    private static String norm(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = Character.toLowerCase(s.charAt(i));
+            if (Character.isLetterOrDigit(c)) sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    private static final class Scored {
+        final Book book;
+        final int score;
+        Scored(Book book, int score) { this.book = book; this.score = score; }
     }
 
     /** 该平台是否按「专辑 → 曲目目录」组织（决定 chapterPage 是否走服务端分页）。 */

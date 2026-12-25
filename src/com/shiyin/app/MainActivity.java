@@ -1244,6 +1244,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         List<String> labels = new ArrayList<>();
         labels.add("从链接导入 .js 音源");
         labels.add("从本机选择 .js 文件");
+        labels.add((Prefs.lxPreciseSearch() ? "✓ " : "　") + "精准搜索（按书名排序，过滤原声/主题曲）");
         for (LxPluginManager.Plugin p : plugins) {
             labels.add((p.enabled ? "✓ " : "停用 ") + p.name + (p.version.length() > 0 ? " v" + p.version : "")
                     + "\n" + p.platformsLabel());
@@ -1252,7 +1253,11 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 .setItems(labels.toArray(new String[0]), (dialog, which) -> {
                     if (which == 0) promptImportLxUrl();
                     else if (which == 1) pickLxFile();
-                    else showLxPluginActions(plugins.get(which - 2));
+                    else if (which == 2) {
+                        Prefs.setLxPreciseSearch(!Prefs.lxPreciseSearch());
+                        Ui.toast(this, Prefs.lxPreciseSearch() ? "已开启精准搜索" : "已关闭精准搜索（保留平台原始顺序）");
+                        showLxPlugins();
+                    } else showLxPluginActions(plugins.get(which - 3));
                 })
                 .setNegativeButton("关闭", null).show();
     }
@@ -1268,7 +1273,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         box.setPadding(side, Ui.dp(this, 8), side, 0);
         box.addView(input);
         new AlertDialog.Builder(this).setTitle("导入洛雪音源脚本")
-                .setMessage("脚本会在 App 本地 WebView 沙箱执行，在线订阅不会改变。")
+                .setMessage("脚本会在 App 本地 QuickJS 沙箱执行，在线订阅不会改变。")
                 .setView(box).setNegativeButton("取消", null)
                 .setPositiveButton("导入", (d, w) -> {
                     String url = input.getText().toString().trim();
