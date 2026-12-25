@@ -19,6 +19,7 @@ import com.shiyin.app.source.Sources;
 import com.shiyin.app.source.Subscriptions;
 import com.shiyin.app.store.Prefs;
 
+import java.lang.reflect.Method;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -524,6 +525,63 @@ public final class TvRegressionTest extends Instrumentation {
             }
         }), "shelf tab renders its own page");
         screenshot("tv-shelf.png");
+
+        // 回归：书架移除后返回 TV 主页面应立即消失（onResume 重建书架页）。
+        final Book keep = new Book();
+        keep.id = "shelf_keep_tv";
+        keep.source = FIXTURE_ID;
+        keep.title = "书架保留书TV";
+        final Book drop = new Book();
+        drop.id = "shelf_drop_tv";
+        drop.source = FIXTURE_ID;
+        drop.title = "书架移除书TV";
+        main(new Runnable() {
+            @Override
+            public void run() {
+                Prefs.toggleShelf(drop);
+                Prefs.toggleShelf(keep);
+            }
+        });
+        check(onMain(new Condition() {
+            @Override
+            public boolean ok() {
+                try {
+                    Method m = main.getClass().getDeclaredMethod("onResume");
+                    m.setAccessible(true);
+                    m.invoke(main);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+                return findView(main.getWindow().getDecorView(), TextView.class, "书架移除书TV") != null
+                        && findView(main.getWindow().getDecorView(), TextView.class, "书架保留书TV") != null;
+            }
+        }), "TV shelf renders newly saved books");
+        main(new Runnable() {
+            @Override
+            public void run() {
+                Prefs.toggleShelf(drop);
+            }
+        });
+        check(onMain(new Condition() {
+            @Override
+            public boolean ok() {
+                try {
+                    Method m = main.getClass().getDeclaredMethod("onResume");
+                    m.setAccessible(true);
+                    m.invoke(main);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+                return findView(main.getWindow().getDecorView(), TextView.class, "书架移除书TV") == null
+                        && findView(main.getWindow().getDecorView(), TextView.class, "书架保留书TV") != null;
+            }
+        }), "TV removed book disappears immediately on resume");
+        main(new Runnable() {
+            @Override
+            public void run() {
+                Prefs.toggleShelf(keep);
+            }
+        });
     }
 
     private void screenshot(String name) {
