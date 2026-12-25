@@ -91,6 +91,8 @@ public final class LxPluginManager {
     private static volatile Context appContext;
     private static final Map<String, Plugin> PLUGINS = new LinkedHashMap<>();
     private static final Map<String, LxRuntime> RUNTIMES = new HashMap<>();
+    private static final Map<String, String> LAST_GOOD_QUALITY =
+            java.util.Collections.synchronizedMap(new HashMap<String, String>());
 
     private LxPluginManager() {
     }
@@ -341,25 +343,80 @@ public final class LxPluginManager {
         }
     }
 
+    /** 洛雪音源音质自适应：不假定所有脚本都支持 320k，按候选顺序逐个解析并拉流验证，通了才用。 */
     public static String play(String pluginId, String platform, String musicInfoJson) throws Exception {
         Plugin p = find(pluginId);
         if (p == null || !p.enabled) throw new IOException("这个洛雪音源已停用或被删除");
         JSONObject cap = p.sources == null ? null : p.sources.optJSONObject(platform);
         if (cap == null) throw new IOException("脚本未声明支持平台：" + platform);
-        JSONArray qs = cap.optJSONArray("qualitys");
+        List<String> candidates = qualityCandidates(cap);
+        // 同一偏好下若上次已验证某音质可播，优先直接用它，避免每次先撞一次不支持的高音质。
+        String prefKey = pluginId + ":" + platform + ":" + Prefs.quality();
+        String lastGood = LAST_GOOD_QUALITY.get(prefKey);
+        if (lastGood != null && candidates.remove(lastGood)) candidates.add(0, lastGood);
+        long deadline = System.currentTimeMillis() + 75000L;
+        String firstUrl = null;
+        String lastError = "";
+        for (int i = 0; i < candidates.size(); i++) {
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining < 4000L) break;
+            String quality = candidates.get(i);
+            try {
+                long timeout = Math.min(15000L, Math.max(5000L, remaining - 2000L));
+                String url = runtime(p).musicUrl(platform, musicInfoJson, quality, timeout);
+                if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
+                    lastError = quality + " 未返回有效地址";
+                    continue;
+                }
+                if (firstUrl == null) firstUrl = url;
+                // 有地址不等于能播：拉取首字节验证；拉流失败换下一档音质，但保留地址兜底不武断判死。
+                try {
+                    int probeTimeout = (int) Math.min(5000L, Math.max(3000L, deadline - System.currentTimeMillis()));
+                    probeFirstBytes(url, probeTimeout);
+                    LAST_GOOD_QUALITY.put(prefKey, quality);
+                    return url;
+                } catch (Exception probeFail) {
+                    lastError = quality + " 拉流失败：" + (probeFail.getMessage() == null ? "" : probeFail.getMessage());
+                }
+            } catch (Exception e) {
+                lastError = quality + "：" + (e.getMessage() == null ? "解析失败" : e.getMessage());
+            }
+        }
+        if (firstUrl != null) return firstUrl;
+        throw new IOException("音质自适应均未拿到播放地址（尝试 "
+                + candidates.size() + " 档）：" + (lastError.length() == 0 ? "脚本未返回地址" : lastError));
+    }
+
+    /**
+     * 音质候选顺序：用户偏好码率先试，不支持时依次退回另一种有损码率，再退回脚本声明的其它音质（如 flac）。
+     * 去重，最多 5 档，避免逐档慢解析拖垮播放。
+     */
+    static List<String> qualityCandidates(JSONObject cap) {
+        List<String> out = new ArrayList<>();
         String preferred = "320".equals(Prefs.quality()) ? "320k" : "128k";
-        String quality = null;
+        String fallback = "320k".equals(preferred) ? "128k" : "320k";
+        addQuality(out, preferred);
+        addQuality(out, fallback);
+        JSONArray qs = cap == null ? null : cap.optJSONArray("qualitys");
         for (int i = 0; qs != null && i < qs.length(); i++) {
-            String q = qs.optString(i, "");
-            if (q.equals(preferred)) { quality = q; break; }
-            if (quality == null) quality = q;
+            addQuality(out, qs.optString(i, ""));
         }
-        if (quality == null) quality = preferred;
-        String url = runtime(p).musicUrl(platform, musicInfoJson, quality, 30000L);
-        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
-            throw new IOException("脚本没有返回有效的 http(s) 播放地址");
+        if (out.isEmpty()) { addQuality(out, "128k"); addQuality(out, "320k"); }
+        while (out.size() > 5) out.remove(out.size() - 1);
+        return out;
+    }
+
+    private static void addQuality(List<String> out, String q) {
+        if (q == null) return;
+        String v = q.trim();
+        if (v.length() == 0 || v.length() > 16) return;
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '_';
+            if (!ok) return;
         }
-        return url;
+        if (!out.contains(v)) out.add(v);
     }
 
     /**
@@ -464,10 +521,14 @@ public final class LxPluginManager {
     }
 
     private static int probeFirstBytes(String url) throws IOException {
+        return probeFirstBytes(url, 10000);
+    }
+
+    private static int probeFirstBytes(String url, int timeoutMs) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
-            c.setConnectTimeout(10000);
-            c.setReadTimeout(10000);
+            c.setConnectTimeout(timeoutMs);
+            c.setReadTimeout(timeoutMs);
             c.setRequestProperty("User-Agent", Http.UA);
             c.setRequestProperty("Range", "bytes=0-63");
             int code = c.getResponseCode();

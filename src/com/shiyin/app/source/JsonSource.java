@@ -263,6 +263,12 @@ public final class JsonSource extends Source {
                         page, CHAPTER_PAGE_SIZE, headers);
                 if (local != null && local.chapters != null && !local.chapters.isEmpty()) {
                     local.meta = book != null ? copyBook(book) : local.meta;
+                    // 部分上游只提供「整本目录」接口，会无视 page/pageSize 一次返回全部章节。
+                    // 统一在本地切片，确保 ChapterRepository 的 50 条分页约束与 ID 索引一致。
+                    if (local.chapters.size() > CHAPTER_PAGE_SIZE) {
+                        ChapterPage sliced = sliceLocalPage(local, page, book);
+                        if (sliced != null) return sliced;
+                    }
                     return local;
                 }
             } catch (Exception ignored) {
@@ -294,6 +300,35 @@ public final class JsonSource extends Source {
         String more = text(paged, "hasMore");
         out.hasMore = more.length() > 0 ? bool(root, more) : offset + out.chapters.size() < out.total;
         if (book != null) out.meta = copyBook(book);
+        return out;
+    }
+
+    /**
+     * 上游「分页」规则实际返回整本目录时，按请求页本地切片。
+     * 章节总数与 hasMore 以整本真实条数为准，章节 id 保持上游原样（如 {bookId}*{index} 已全局唯一）。
+     */
+    private static ChapterPage sliceLocalPage(ChapterPage full, int page, Book book) {
+        if (full == null || full.chapters == null) return null;
+        int all = full.chapters.size();
+        int offset = (int) Source.chapterOffset(page);
+        if (offset >= all) return null;
+        ChapterPage out = new ChapterPage();
+        out.page = page;
+        out.meta = book != null ? copyBook(book) : (full.meta != null ? copyBook(full.meta) : null);
+        out.total = all;
+        out.networkPaged = false;
+        int to = (int) Math.min((long) all, (long) offset + CHAPTER_PAGE_SIZE);
+        for (int i = offset; i < to; i++) {
+            Chapter src = full.chapters.get(i);
+            Chapter c = new Chapter(src.title, src.url);
+            c.id = src.id;
+            c.bookId = src.bookId;
+            c.duration = src.duration;
+            c.paid = src.paid;
+            c.index = i;
+            out.chapters.add(c);
+        }
+        out.hasMore = to < all;
         return out;
     }
 
