@@ -27,7 +27,9 @@ import com.shiyin.app.util.Ui;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 
 /** 搜索：并发打所有可搜源，合并结果。一个源挂了不影响别的。 */
@@ -47,7 +49,7 @@ public class SearchActivity extends Activity {
     private TextView nextPage;
     private String activeKeyword = "";
     private int searchPage = 1;
-    private BookAdapter adapter;
+    private GroupedBookAdapter adapter;
 
     private final List<Source> pool = new ArrayList<>();
     private List<String> activeSourceOrder = new ArrayList<>();
@@ -193,10 +195,15 @@ public class SearchActivity extends Activity {
         lv.setDividerHeight(0);
         lv.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        adapter = new BookAdapter(this, new BookAdapter.OnPick() {
+        adapter = new GroupedBookAdapter(this, new BookAdapter.OnPick() {
             @Override
             public void onPick(Book book, int position) {
                 openBook(book);
+            }
+        }, new GroupedBookAdapter.OnHeaderAction() {
+            @Override
+            public void onFilterSource(String sourceId) {
+                filterToSource(sourceId);
             }
         });
         lv.setAdapter(adapter);
@@ -236,20 +243,39 @@ public class SearchActivity extends Activity {
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        selected = "__all__";
-                        rebuildChips();
+                        filterToSource("__all__");
                     }
                 }));
         for (final Source s : pool) {
-            chipBox.addView(Widgets.chip(this, s.name(), s.id().equals(selected),
+            chipBox.addView(Widgets.chip(this, com.shiyin.app.source.SourceNames.display(s),
+                    s.id().equals(selected),
                     new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
-                            selected = s.id();
-                            rebuildChips();
+                            filterToSource(s.id());
                         }
                     }));
         }
+    }
+
+    /** 切到某个源（或全部源）并立即按当前关键词重搜，让源筛选真正生效。 */
+    private void filterToSource(String sourceId) {
+        selected = sourceId == null || sourceId.length() == 0 ? "__all__" : sourceId;
+        rebuildChips();
+        if (input != null && input.getText().toString().trim().length() > 0) {
+            doSearch();
+        }
+    }
+
+    /** 源对象映射可能在热重载/本地渠道场景下不完整；用本次搜索目标快照稳定显示名。 */
+    private Map<String, String> sourceNames() {
+        Map<String, String> names = new LinkedHashMap<>();
+        for (Source source : pool) {
+            if (source != null && source.id() != null) {
+                names.put(source.id(), com.shiyin.app.source.SourceNames.display(source));
+            }
+        }
+        return names;
     }
 
     /**
@@ -312,7 +338,7 @@ public class SearchActivity extends Activity {
             historyScroll.setVisibility(View.GONE);
             historyBox.setVisibility(View.GONE);
             lv.setVisibility(View.VISIBLE);
-            adapter.set(null);
+            adapter.clear();
             return;
         }
         historyBox.setVisibility(View.VISIBLE);
@@ -368,7 +394,7 @@ public class SearchActivity extends Activity {
             status.setText(kid
                     ? "青少年模式下没有可搜索的儿童分类\n去「我的 → 内容源」换一个带儿童分类的订阅"
                     : "还没有内容源。到「我的 → 内容源」添加订阅后再搜");
-            adapter.set(null);
+            adapter.clear();
             hideProgress();
             return;
         }
@@ -378,7 +404,7 @@ public class SearchActivity extends Activity {
         if (historyBox != null) historyBox.setVisibility(View.GONE);
         lv.setVisibility(View.VISIBLE);
         if (nextPage != null) nextPage.setVisibility(View.GONE);
-        adapter.set(null);
+        adapter.clear();
         status.setText(kid
                 ? "正在儿童分类里搜「" + kw + "」…"
                 : "正在搜「" + kw + "」…");
@@ -450,7 +476,7 @@ public class SearchActivity extends Activity {
                                             }
                                             merged.clear();
                                             merged.addAll(snapshot);
-                                            adapter.set(viewOf(merged));
+                                            adapter.setGrouped(viewOf(merged), sourceNames());
                                             curDone[0] = d;
                                             curTotal[0] = pg;
                                             pushProgress(doneSources[0], totalSources, d, pg,
@@ -543,7 +569,7 @@ public class SearchActivity extends Activity {
     /** 青少年模式收尾：0 命中必须有明确反馈，并区分「没匹配」与「请求失败」。 */
     private void kidFinish(String kw, List<Book> merged, int done, int total, boolean anyError) {
         List<Book> view = viewOf(merged);
-        adapter.set(view);
+        adapter.setGrouped(view, sourceNames());
         if (done < total) {
             pushProgress(done, total, 0, 0, view.size() + " 本");
             status.setText("已找到 " + view.size() + " 本 · 已搜 " + done + "/" + total + " 个源");
@@ -568,7 +594,7 @@ public class SearchActivity extends Activity {
             nextPage.setVisibility(done >= total && view.size() >= 10 ? View.VISIBLE : View.GONE);
             nextPage.setText("第 " + searchPage + " 页 · 显示 " + view.size() + " 条　点击加载下一页");
         }
-        adapter.set(view);
+        adapter.setGrouped(view, sourceNames());
         boolean kid = KidMode.enabled();
         if (done < total) {
             pushProgress(done, total, 0, 0, view.size() + " 本");

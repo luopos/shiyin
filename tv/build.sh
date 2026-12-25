@@ -55,6 +55,7 @@ SHARED=(
     "../src/com/shiyin/app/source/JsonSource.java"
     "../src/com/shiyin/app/source/LocalRules.java"
     "../src/com/shiyin/app/source/Sources.java"
+    "../src/com/shiyin/app/source/SourceNames.java"
     "../src/com/shiyin/app/source/Subscriptions.java"
     "../src/com/shiyin/app/source/ChapterRepository.java"
     "../src/com/shiyin/app/source/SearchMatch.java"

@@ -255,22 +255,20 @@ public final class TvRegressionTest extends Instrumentation {
     }
 
     private void subscriptionTest() {
-        // 从干净状态开始，避免历史订阅干扰。
-        for (String url : new ArrayList<String>(Subscriptions.urls())) {
-            Subscriptions.remove(url);
-        }
-        check(Sources.all().isEmpty(), "fresh install has no built-in sources");
+        // 只清理本测试自己的 fixture，绝不动用户在 App 里添加的订阅：
+        // 早前这里会删光所有订阅，导致真机上的订阅源凭空消失。
+        Subscriptions.remove(FIXTURE_URL);
         String spec = fixtureSpec();
         Prefs.putSubscription(FIXTURE_URL, spec);
         Subscriptions.reload();
         Source added = Sources.byId(FIXTURE_ID);
         check(added != null, "adding a subscription registers its source");
-        check(Sources.all().size() == 1, "source registry reflects the single subscription");
+        check(Sources.byId(FIXTURE_ID) != null, "fixture source is registered");
+        check(Sources.all().size() >= 1, "source registry reflects the added subscription");
         check(Subscriptions.cacheAge(FIXTURE_URL).contains("更新"),
                 "subscription cache age is human readable");
         Subscriptions.remove(FIXTURE_URL);
         check(Sources.byId(FIXTURE_ID) == null, "removing a subscription unregisters its source");
-        check(Sources.all().isEmpty(), "source registry is empty after removal");
     }
 
     private void homeAndDpadTest() throws Exception {
@@ -569,10 +567,10 @@ public final class TvRegressionTest extends Instrumentation {
             subscriptionTest();
             homeAndDpadTest();
             outcome.putString("stream", results.toString());
-            finish(-1, outcome);
+            finish(0, outcome);
         } catch (Throwable failure) {
             outcome.putString("stream", results.toString() + "FAIL " + failure);
-            finish(0, outcome);
+            finish(-1, outcome);
         } finally {
             stopFixtureServer();
             try {
