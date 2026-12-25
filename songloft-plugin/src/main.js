@@ -1706,6 +1706,10 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .panel{background:var(--bg2);border-radius:14px;padding:14px;margin:0 24px 12px}
 .panel .pt{font-size:16px;font-weight:700;margin-bottom:10px;color:var(--text)}
 .panel .rr{display:flex;gap:8px;flex-wrap:wrap}
+.search-group{display:flex;align-items:center;gap:10px;margin:18px 0 10px;padding:0 4px 8px;border-bottom:1px solid var(--divider)}
+.search-group-name{flex:1;min-width:0;font-size:16px;font-weight:700;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.search-group-count{font-size:12px;color:var(--dim)}
+.search-group-only{color:var(--amber);min-height:36px;padding:6px 12px}
 .res{display:flex;padding:12px;border-radius:12px;background:var(--bg3);margin-bottom:8px;gap:12px}
 .res .cv{width:52px;height:72px;border-radius:8px;overflow:hidden;background:var(--bg2);flex:0 0 auto}
 .res .cv img{width:100%;height:100%;object-fit:cover;display:block}
@@ -2255,10 +2259,23 @@ async function doSearch(){
       return;
     }
     setTimeout(function(){ out.innerHTML='';
-    d.items.forEach(function(it){
+    var groups=Object.create(null), groupOrder=[];
+    (d.items||[]).forEach(function(it){
+      var key=String(it.source||src||'未知来源');
+      if(!groups[key]){groups[key]=[];groupOrder.push(key)}
+      groups[key].push(it);
+    });
+    groupOrder.forEach(function(sourceId){
+      var heading=el('div','search-group');
+      heading.innerHTML='<div class="search-group-name">'+esc(sourceId)+'</div><span class="search-group-count">'+groups[sourceId].length+' 本</span>'+
+        (src===sourceId?'':'<button class="btn sm search-group-only" type="button">只看</button>');
+      var only=heading.querySelector('.search-group-only');
+      if(only)only.onclick=function(){document.getElementById('src').value=sourceId;doSearch()};
+      out.appendChild(heading);
+      groups[sourceId].forEach(function(it){
       var c=el('div','res');
       var cover=it.cover?'<div class="cv"><img src="'+esc(it.cover)+'" onerror="this.remove()"></div>':'<div class="cv"></div>';
-      var srcTag=it.source?'<span class="tag">'+esc(it.source)+'</span>':'';
+      var srcTag='';
       c.innerHTML=cover+'<div class="col"><div class="t1">'+srcTag+esc(it.title)+'</div>'+
         '<div class="t2">'+esc(it.author||'')+(it.narrator?' · 播讲 '+esc(it.narrator):'')+(it.songNum?' · 共 '+esc(it.songNum)+' 集':'')+'</div>'+
         '<div class="rr"><button class="btn sm" data-act="detail">查看章节</button>'+
@@ -2266,6 +2283,7 @@ async function doSearch(){
       c.querySelector('[data-act=detail]').onclick=function(){loadDetail(c,it.source||src,it.id)};
       c.querySelector('[data-act=import]').onclick=function(e){doImport(e.target,it.source||src,it.id,it.title)};
       out.appendChild(c);
+      });
     });},320);
   }catch(e){
     if(pSearchTimer){clearInterval(pSearchTimer);pSearchTimer=null}
