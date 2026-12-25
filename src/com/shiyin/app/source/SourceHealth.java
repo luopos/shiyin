@@ -258,9 +258,15 @@ public final class SourceHealth {
                 .putString("lastSummary", summary).apply();
     }
 
-    /** 并发测试所有已安装源（含已屏蔽的，测试通过会自动恢复）。 */
+    /**
+     * 并发测试全部洛雪渠道（含已屏蔽的，测试通过会自动恢复）。
+     * 定时检测与「立即检测」只测洛雪渠道：订阅源不会被自动屏蔽，没必要跟着一起跑，
+     * 想单独看某个订阅源好不好用，可在内容源列表里点「立即测试这个源」。
+     */
     public static List<Result> testAll() {
-        final List<Source> sources = Sources.installed();
+        List<Source> all = Sources.installed();
+        final List<Source> sources = new ArrayList<>();
+        for (Source s : all) if (autoBlockable(s.id())) sources.add(s);
         List<Result> results = new ArrayList<>();
         if (sources.isEmpty()) return results;
         ExecutorService pool = Executors.newFixedThreadPool(Math.min(4, sources.size()));

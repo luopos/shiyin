@@ -1204,7 +1204,7 @@ public class TvMainActivity extends Activity {
                         promptAddSubscription();
                     }
                 }));
-        body.addView(TvWidgets.actionRow(this, "定时源测试", healthSummaryTv(),
+        body.addView(TvWidgets.actionRow(this, "洛雪渠道定时检测", healthSummaryTv(),
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showTvHealthSettings(); }
                 }));
@@ -1539,11 +1539,11 @@ public class TvMainActivity extends Activity {
         String[] items = {
                 auto ? "关闭定时自动测试" : "开启定时自动测试",
                 "切换检测周期（当前每 " + com.shiyin.app.source.SourceHealth.intervalLabel(interval) + "）",
-                "立即检测全部源",
+                "立即检测全部洛雪渠道",
                 "恢复全部被屏蔽的源（" + blocked + " 个）"
         };
-        tvActionDialog("播放源定时测试",
-                "只对洛雪渠道自动屏蔽（测不通就从首页/搜索隐藏，测通自动放回）；订阅源只记录检测结果，不自动屏蔽。",
+        tvActionDialog("洛雪渠道定时检测",
+                "只检测洛雪渠道：测不通的自动屏蔽（测不通就从首页/搜索隐藏，测通自动放回）；订阅源不参与自动检测，也不会被自动屏蔽。",
                 items, new TvPick() {
                     @Override public void onPick(int which) {
                         if (which == 0) {
@@ -1558,7 +1558,7 @@ public class TvMainActivity extends Activity {
                             com.shiyin.app.source.SourceHealth.schedule(TvMainActivity.this);
                             showMine();
                         } else if (which == 2) {
-                            Ui.toast(TvMainActivity.this, "正在检测全部源…");
+                            Ui.toast(TvMainActivity.this, "正在检测洛雪渠道…");
                             Bg.run(new Callable<List<com.shiyin.app.source.SourceHealth.Result>>() {
                                 @Override public List<com.shiyin.app.source.SourceHealth.Result> call() {
                                     return com.shiyin.app.source.SourceHealth.runManual();
@@ -1572,7 +1572,7 @@ public class TvMainActivity extends Activity {
                                         sb.append(r.toString()).append('\n');
                                     }
                                     new AlertDialog.Builder(TvMainActivity.this).setTitle("检测结果")
-                                            .setMessage(sb.length() == 0 ? "没有源" : sb.toString().trim())
+                                            .setMessage(sb.length() == 0 ? "还没有洛雪渠道（导入落雪 .js 音源后才会出现）" : sb.toString().trim())
                                             .setPositiveButton("知道了", null).show();
                                 }
                                 @Override public void fail(Exception e) {

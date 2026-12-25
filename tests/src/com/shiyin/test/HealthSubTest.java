@@ -210,6 +210,20 @@ public final class HealthSubTest extends Instrumentation {
             SourceHealth.schedule(getTargetContext());
             check(!SourceHealth.autoEnabled(), "定时测试开关与调度可切换");
 
+            // 定时检测只测洛雪渠道：testAll 返回的结果里不能出现订阅源
+            List<Source> beforeTestAll = new ArrayList<>(Sources.installed());
+            Sources.setLocalSources(java.util.Arrays.asList(
+                    fakeSource("sub_only_src", "只测渠道用的订阅源", base + "/audio.mp3", true),
+                    fakeSource("lx_only", "只测渠道", base + "/audio.mp3", true)));
+            List<SourceHealth.Result> allResults = SourceHealth.testAll();
+            boolean hasSub = false, hasLx = false;
+            for (SourceHealth.Result r : allResults) {
+                if ("sub_only_src".equals(r.sourceId)) hasSub = true;
+                if ("lx_only".equals(r.sourceId)) hasLx = true;
+            }
+            check(hasLx && !hasSub, "testAll 只测洛雪渠道，不含订阅源");
+            Sources.setLocalSources(beforeTestAll);
+
             // 升级迁移：订阅源上遗留的「自动屏蔽」标记要清掉，手动屏蔽保留
             Source legacy = fakeSource("legacy_sub", "遗留订阅源", base + "/audio.mp3", false);
             Sources.setLocalSources(java.util.Arrays.asList(legacy));

@@ -1018,7 +1018,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         }
         body.addView(settingRow("洛雪脚本设置", lxScriptSummary(),
                 v -> showLxPlugins()));
-        body.addView(settingRow("播放源定时测试", healthSummary(),
+        body.addView(settingRow("洛雪渠道定时检测", healthSummary(),
                 v -> showHealthSettings()));
 
         body.addView(Widgets.sectionHeader(this, "其他", null, null));
@@ -1790,13 +1790,13 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         String[] labels = {
                 "自动定时测试：" + (auto ? "已开启（点击关闭）" : "已关闭（点击开启）"),
                 "检测周期：每 " + SourceHealth.intervalLabel(interval) + "（点击切换）",
-                "立即检测全部播放源",
+                "立即检测全部洛雪渠道",
                 "恢复全部被屏蔽的源（当前 " + blocked + " 个）"
         };
-        actionDialog("播放源定时测试",
+        actionDialog("洛雪渠道定时检测",
                 "测试链路：搜索 → 目录 → 取播放地址 → 拉音频首字节。\n"
-                        + "只对洛雪渠道自动屏蔽（测不通就从首页/搜索隐藏，测通自动放回）；"
-                        + "订阅源只记录检测结果，不自动屏蔽，需要时可在内容源列表里手动屏蔽。",
+                        + "只检测洛雪渠道：测不通的自动屏蔽（首页/搜索不再出现），测通自动放回。\n"
+                        + "订阅源不参与自动检测，也不会被自动屏蔽；单独看某个订阅源可在内容源列表里点「立即测试这个源」。",
                 labels, which -> {
                     if (which == 0) {
                         SourceHealth.setAutoEnabled(!auto);
@@ -1821,15 +1821,15 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
     }
 
     private void runAllSourceTest() {
-        Ui.toast(this, "正在检测全部播放源，请稍候…");
+        Ui.toast(this, "正在检测洛雪渠道，请稍候…");
         Bg.run(SourceHealth::runManual, new Bg.Cb<List<SourceHealth.Result>>() {
             @Override public void ok(List<SourceHealth.Result> list) {
                 if (isFinishing() || isDestroyed()) return;
                 showMine();
                 StringBuilder sb = new StringBuilder();
                 for (SourceHealth.Result r : list) sb.append(r.toString()).append('\n');
-                new AlertDialog.Builder(MainActivity.this).setTitle("播放源检测结果")
-                        .setMessage(sb.length() == 0 ? "还没有可检测的源" : sb.toString().trim())
+                new AlertDialog.Builder(MainActivity.this).setTitle("洛雪渠道检测结果")
+                        .setMessage(sb.length() == 0 ? "还没有洛雪渠道（导入落雪 .js 音源后才会出现）" : sb.toString().trim())
                         .setPositiveButton("知道了", null).show();
             }
             @Override public void fail(Exception e) {
