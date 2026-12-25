@@ -136,15 +136,22 @@ public final class LxPluginManager {
         prefs().edit().putString(KEY_LIST, arr.toString()).apply();
     }
 
+    /** 每个平台只注册一个搜索渠道；同一渠道下所有启用的脚本在播放时并发竞速。 */
     private static synchronized void syncSources() {
-        List<Source> local = new ArrayList<>();
+        Map<String, List<Plugin>> byPlatform = new LinkedHashMap<>();
         for (Plugin p : PLUGINS.values()) {
             if (!p.enabled || p.sources == null) continue;
             for (String key : LxPlatformSearch.supportedNames().keySet()) {
                 if (p.sources.optJSONObject(key) != null) {
-                    local.add(new LxPlatformSource(p.id, p.name, key));
+                    List<Plugin> list = byPlatform.get(key);
+                    if (list == null) { list = new ArrayList<>(); byPlatform.put(key, list); }
+                    list.add(p);
                 }
             }
+        }
+        List<Source> local = new ArrayList<>();
+        for (Map.Entry<String, List<Plugin>> e : byPlatform.entrySet()) {
+            local.add(new LxPlatformSource(e.getKey(), e.getValue().size()));
         }
         Sources.setLocalSources(local);
     }
@@ -310,6 +317,80 @@ public final class LxPluginManager {
         return url;
     }
 
+    /**
+     * 多源竞速：同一渠道下所有启用、且声明支持该平台的洛雪脚本同时解析，
+     * 谁先返回有效的 http(s) 播放地址就用谁，其余任务立即取消。
+     * 不做付费预判 —— 有地址就是唯一判据。
+     */
+    public static String playRace(String platform, String musicInfoJson) throws Exception {
+        final List<Plugin> candidates = new ArrayList<>();
+        synchronized (LxPluginManager.class) {
+            for (Plugin p : PLUGINS.values()) {
+                if (p.enabled && p.sources != null && p.sources.optJSONObject(platform) != null) {
+                    candidates.add(p);
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            throw new IOException("没有启用的洛雪音源支持平台：" + LxPlatformSearch.shortLabel(platform));
+        }
+        if (candidates.size() == 1) {
+            return play(candidates.get(0).id, platform, musicInfoJson);
+        }
+
+        final List<java.util.concurrent.Future<String>> futures =
+                new java.util.ArrayList<java.util.concurrent.Future<String>>();
+        final List<String> errors = java.util.Collections.synchronizedList(new ArrayList<String>());
+        java.util.concurrent.ExecutorService pool =
+                java.util.concurrent.Executors.newFixedThreadPool(Math.min(candidates.size(), 6));
+        try {
+            for (final Plugin p : candidates) {
+                futures.add(pool.submit(new java.util.concurrent.Callable<String>() {
+                    @Override public String call() {
+                        try {
+                            String url = play(p.id, platform, musicInfoJson);
+                            if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
+                                return url;
+                            }
+                            errors.add(p.name + " 未返回地址");
+                        } catch (Exception e) {
+                            errors.add(p.name + "：" + (e.getMessage() == null ? "解析失败" : e.getMessage()));
+                        }
+                        return null;
+                    }
+                }));
+            }
+            String answer = null;
+            long deadline = System.currentTimeMillis() + 32000L;
+            while (System.currentTimeMillis() < deadline && answer == null) {
+                for (java.util.concurrent.Future<String> f : futures) {
+                    if (f.isDone() && answer == null) {
+                        try {
+                            String v = f.get(0, java.util.concurrent.TimeUnit.MILLISECONDS);
+                            if (v != null && v.length() > 0) { answer = v; break; }
+                        } catch (java.util.concurrent.TimeoutException ignored) {
+                        } catch (java.util.concurrent.CancellationException ignored) {
+                        } catch (Exception e) {
+                            errors.add(e.getMessage());
+                        }
+                    }
+                }
+                if (answer == null) {
+                    try { Thread.sleep(40); } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+            if (answer != null) return answer;
+        } finally {
+            pool.shutdownNow();
+        }
+        String hint = errors.isEmpty() ? "脚本未返回有效播放地址" : errors.get(0);
+        throw new IOException("多源竞速均未拿到播放地址（" + candidates.size()
+                + " 个脚本）：" + hint);
+    }
+
     /** 导入后自检：真实搜索 → 目录取链 → 脚本解析 → 拉取音频首字节。 */
     public static String test(String pluginId) throws Exception {
         Plugin p = find(pluginId);
@@ -320,14 +401,14 @@ public final class LxPluginManager {
             List<Book> books = LxPlatformSearch.search(platform, "三国", 1);
             for (int i = 0; i < Math.min(books.size(), 5); i++) {
                 Book b = books.get(i);
-                b.source = "lx_" + p.id + "_" + platform;
-                LxPlatformSource source = new LxPlatformSource(p.id, p.name, platform);
+                b.source = "lx_" + platform;
+                LxPlatformSource source = new LxPlatformSource(platform, 1);
                 Source.ChapterPage page = source.chapterPage(b, 0);
                 if (page.chapters.isEmpty()) continue;
                 try {
                     String url = source.audio(page.chapters.get(0));
                     int n = probeFirstBytes(url);
-                    return "✓ 链路跑通（" + LxPlatformSearch.label(platform) + "）\n"
+                    return "✓ 链路跑通（" + LxPlatformSearch.shortLabel(platform) + "）\n"
                             + "搜索、目录、脚本解析和音频首字节拉取均成功\n" + url;
                 } catch (Exception e) {
                     last = e;

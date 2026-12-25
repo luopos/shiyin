@@ -992,10 +992,15 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 }));
 
         body.addView(Widgets.sectionHeader(this, "内容源", null, null));
-        List<Source> installed = Sources.all();
+        // 洛雪本地渠道不在这里逐条列出（导入多个脚本会重复堆出多行），
+        // 统一由「洛雪音源兼容」入口展示渠道摘要与管理。
+        List<Source> installed = new ArrayList<>();
+        for (Source s : Sources.all()) {
+            if (!s.id().startsWith("lx_")) installed.add(s);
+        }
         if (installed.isEmpty()) {
-            TextView tip = Ui.text(this, "还没有内容源。添加在线订阅后，"
-                    + "首页、分类和搜索才会出现内容。", 12f, Ui.DIM2);
+            TextView tip = Ui.text(this, "还没有在线内容源。添加订阅后，"
+                    + "首页、分类和搜索才会出现订阅内容；也可以导入洛雪音源增加播放渠道。", 12f, Ui.DIM2);
             tip.setPadding(Ui.dp(this, 16), Ui.dp(this, 2), Ui.dp(this, 16), Ui.dp(this, 10));
             tip.setLineSpacing(Ui.dp(this, 3), 1f);
             body.addView(tip);
@@ -1014,11 +1019,22 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                     "每 " + (Subscriptions.CACHE_MAX_AGE_MS / 3600000L) + " 小时自动更新，首页优先读本地",
                     v -> refreshAllSubscriptions()));
         }
-        List<com.shiyin.app.lx.LxPluginManager.Plugin> lxPlugins =
-                com.shiyin.app.lx.LxPluginManager.list();
-        body.addView(settingRow("洛雪音源兼容（App本地）",
-                lxPlugins.isEmpty() ? "导入洛雪 .js 音源，增加独立搜索入口"
-                        : lxPlugins.size() + " 个本地脚本 · 在线订阅不受影响",
+        List<LxPluginManager.Plugin> lxPlugins = LxPluginManager.list();
+        StringBuilder lxChannels = new StringBuilder();
+        for (String key : com.shiyin.app.lx.LxPlatformSearch.supportedNames().keySet()) {
+            for (LxPluginManager.Plugin p : lxPlugins) {
+                if (p.enabled && p.sources != null && p.sources.optJSONObject(key) != null) {
+                    if (lxChannels.length() > 0) lxChannels.append('、');
+                    lxChannels.append(com.shiyin.app.lx.LxPlatformSearch.shortLabel(key));
+                    break;
+                }
+            }
+        }
+        String lxDesc = lxPlugins.isEmpty()
+                ? "导入洛雪 .js 音源，增加播放渠道"
+                : (lxChannels.length() > 0 ? "渠道：" + lxChannels : lxPlugins.size() + " 个脚本")
+                        + " · 多源竞速";
+        body.addView(settingRow("洛雪音源兼容（App本地）", lxDesc,
                 v -> showLxPlugins()));
 
         body.addView(Widgets.sectionHeader(this, "其他", null, null));
@@ -1309,7 +1325,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         Bg.run(task::run, new Bg.Cb<LxPluginManager.Plugin>() {
             @Override public void ok(LxPluginManager.Plugin p) {
                 if (isFinishing() || isDestroyed()) return;
-                Ui.toast(MainActivity.this, "已导入，并注册 " + p.sourceCount() + " 个搜索入口");
+                Ui.toast(MainActivity.this, "已导入，覆盖 " + p.sourceCount() + " 个播放渠道（同渠道多源竞速）");
                 showLxPluginActions(p);
             }
             @Override public void fail(Exception e) {
@@ -1618,13 +1634,17 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         row.setOnClickListener(onClick);
 
         TextView t = Ui.text(this, title, 14f, Ui.TEXT);
-        t.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        t.setMaxLines(1);
+        t.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         row.addView(t);
 
         TextView v = Ui.text(this, value, 12.5f, Ui.DIM2);
+        v.setGravity(Gravity.RIGHT);
         v.setMaxLines(1);
         v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        v.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(v);
         return row;
     }

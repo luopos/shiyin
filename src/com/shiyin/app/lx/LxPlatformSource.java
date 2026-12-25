@@ -13,26 +13,28 @@ import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 一个已导入洛雪脚本声明的平台 = 一个独立、可单独选择的拾音搜索源。 */
+/** 一个播放渠道（平台）= 一个独立、可单独选择的拾音搜索源；同一渠道下多个洛雪脚本并发竞速。 */
 final class LxPlatformSource extends Source {
 
-    private final String pluginId;
     private final String platform;
+    private final int pluginCount;
     private final String sourceId;
     private final String sourceName;
 
-    LxPlatformSource(String pluginId, String pluginName, String platform) {
-        this.pluginId = pluginId;
+    LxPlatformSource(String platform, int pluginCount) {
         this.platform = platform;
-        this.sourceId = "lx_" + pluginId + "_" + platform;
-        String shortName = pluginName == null ? "" : pluginName;
-        if (shortName.length() > 8) shortName = shortName.substring(0, 8);
-        this.sourceName = LxPlatformSearch.label(platform) + "·" + shortName;
+        this.pluginCount = pluginCount;
+        this.sourceId = "lx_" + platform;
+        this.sourceName = LxPlatformSearch.shortLabel(platform);
     }
 
     @Override public String id() { return sourceId; }
     @Override public String name() { return sourceName; }
-    @Override public String desc() { return "App 本地洛雪音源兼容层 · " + pluginId; }
+    @Override public String desc() {
+        return pluginCount > 1
+                ? "App 本地洛雪音源兼容 · " + pluginCount + " 个脚本竞速"
+                : "App 本地洛雪音源兼容";
+    }
     @Override public boolean searchable() { return true; }
     @Override public boolean hasCats() { return false; }
 
@@ -136,6 +138,10 @@ final class LxPlatformSource extends Source {
     }
 
     @Override public String audio(Chapter chapter) throws Exception {
+        return LxPluginManager.playRace(platform, musicInfo(chapter));
+    }
+
+    static String musicInfo(Chapter chapter) throws Exception {
         String info = chapter == null ? "" : chapter.url;
         if (info == null || !info.trim().startsWith("{")) {
             JSONObject o = new JSONObject();
@@ -146,7 +152,7 @@ final class LxPlatformSource extends Source {
                     .put("interval", chapter == null ? 0 : chapter.duration);
             info = o.toString();
         }
-        return LxPluginManager.play(pluginId, platform, info);
+        return info;
     }
 
     private Chapter singleChapter(Book book) throws Exception {

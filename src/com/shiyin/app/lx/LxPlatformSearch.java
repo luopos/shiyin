@@ -32,6 +32,17 @@ public final class LxPlatformSearch {
         NAMES.put("xm", "喜马拉雅");
     }
 
+    /** 搜索渠道标签与设置页用的简短播放渠道名，不带「音乐」后缀与脚本名。 */
+    private static final Map<String, String> SHORT = new LinkedHashMap<>();
+    static {
+        SHORT.put("kw", "酷我");
+        SHORT.put("tx", "QQ音乐");
+        SHORT.put("wy", "网易云");
+        SHORT.put("kg", "酷狗");
+        SHORT.put("mg", "咪咕");
+        SHORT.put("xm", "喜马拉雅");
+    }
+
     private LxPlatformSearch() {
     }
 
@@ -46,6 +57,11 @@ public final class LxPlatformSearch {
     public static String label(String key) {
         String s = NAMES.get(key);
         return s == null ? key : s;
+    }
+
+    public static String shortLabel(String key) {
+        String s = SHORT.get(key);
+        return s == null ? label(key) : s;
     }
 
     /**
