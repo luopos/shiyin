@@ -478,7 +478,7 @@ public final class Player {
         Bg.run(new java.util.concurrent.Callable<SourceSwitch.Result>() {
             @Override
             public SourceSwitch.Result call() {
-                return SourceSwitch.find(requestBook, requestChapter, requestIndex, tried, 45000L);
+                return SourceSwitch.find(requestBook, requestChapter, requestIndex, tried, 20000L);
             }
         }, new Bg.Cb<SourceSwitch.Result>() {
             @Override public void ok(SourceSwitch.Result r) {

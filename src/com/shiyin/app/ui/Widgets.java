@@ -8,9 +8,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.shiyin.app.R;
 import com.shiyin.app.model.Book;
 import com.shiyin.app.source.Source;
 import com.shiyin.app.source.Sources;
@@ -152,7 +154,7 @@ public final class Widgets {
 
     /* ---------------- 分类入口卡（两列网格里用） ---------------- */
 
-    public static View entryCard(Context c, String emoji, String title, String sub,
+    public static View entryCard(Context c, int iconRes, String title, String sub,
                                  int tintBg, int tintInk, View.OnClickListener onClick) {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.HORIZONTAL);
@@ -164,10 +166,10 @@ public final class Widgets {
         card.setClickable(true);
         card.setContentDescription(title);
 
-        TextView ic = Ui.text(c, emoji, 22f, tintInk);
-        ic.setGravity(Gravity.CENTER);
-        ic.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 32),
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+        ImageView ic = Ui.icon(c, iconRes, 26, tintInk);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(c, 32),
+                Ui.dp(c, 32));
+        ic.setLayoutParams(ilp);
         card.addView(ic);
 
         LinearLayout col = new LinearLayout(c);
@@ -213,9 +215,10 @@ public final class Widgets {
         row.setOnClickListener(onClick);
         row.setBackground(ripple(Ui.BG));
 
-        TextView icon = Ui.text(c, "\uD83D\uDD0D", 15f, Ui.DIM2);
-        icon.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 24),
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+        ImageView icon = Ui.icon(c, R.drawable.ic_search, 18, Ui.DIM2);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(c, 24),
+                Ui.dp(c, 24));
+        icon.setLayoutParams(ilp);
         row.addView(icon);
 
         TextView t = Ui.text(c, keyword, 15.5f, Ui.TEXT);

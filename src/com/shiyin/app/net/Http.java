@@ -97,7 +97,16 @@ public final class Http {
      * 三个节点串起来能干到 20 秒，用户以为卡死了。
      */
     public static Resp once(String url, Map<String, String> headers) throws IOException {
-        return once("GET", url, headers, null, null, UA);
+        return once("GET", url, headers, null, null, UA, TIMEOUT);
+    }
+
+    /**
+     * 单次 GET，可指定超时。播放地址这类「源挂了要马上换下一个」的请求用它：
+     * 连接超时按秒级收短，失败立即抛给上层触发自动换源。
+     */
+    public static Resp once(String url, Map<String, String> headers, String ua, int timeoutMs)
+            throws IOException {
+        return once("GET", url, headers, null, null, ua, timeoutMs);
     }
 
     /**
@@ -146,12 +155,18 @@ public final class Http {
 
     private static Resp once(String method, String url, Map<String, String> headers,
                              byte[] body, String contentType, String ua) throws IOException {
+        return once(method, url, headers, body, contentType, ua, TIMEOUT);
+    }
+
+    private static Resp once(String method, String url, Map<String, String> headers,
+                             byte[] body, String contentType, String ua, int timeoutMs)
+            throws IOException {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
             c.setRequestMethod(method);
-            c.setConnectTimeout(TIMEOUT);
-            c.setReadTimeout(TIMEOUT);
+            c.setConnectTimeout(timeoutMs);
+            c.setReadTimeout(timeoutMs);
             c.setInstanceFollowRedirects(true);
             c.setRequestProperty("User-Agent", ua == null ? UA : ua);
             c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");

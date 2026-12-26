@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 我的：头像 + 肩膀 -->
+    <path
+        android:pathData="M8.4,8 a3.6,3.6 0 1 0 7.2,0 a3.6,3.6 0 1 0 -7.2,0"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M5,19.6 c0,-3.5 3.1,-5.6 7,-5.6 s7,2.1 7,5.6"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

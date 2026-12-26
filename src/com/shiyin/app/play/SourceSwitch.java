@@ -20,8 +20,8 @@ import java.util.Set;
  * 播放失败时的自动换源：在当前书没有可播地址 / 播放器解码失败后，
  * 到其它可用源里找同一本书、对齐章节，并验证换源后的音频能真正拉到首字节。
  *
- * <p>订阅源在前、洛雪渠道在后（沿用 {@link Sources#all()} 的顺序），
- * 已试过的源不会重复尝试；任一源失败都单独兜住，不影响尝试下一源。
+ * <p>候选源来自 {@link Sources#searchable()}，已试过的源不会重复尝试；
+ * 各候选并发尝试，任一源失败都单独兜住，不影响其它源，谁先给出可播地址就用谁。
  */
 public final class SourceSwitch {
 
@@ -109,25 +109,57 @@ public final class SourceSwitch {
     }
 
     /**
-     * 后台执行：依次尝试其它源，返回第一个可播放的换源结果；全部失败返回 null。
+     * 后台执行：并发尝试所有候选源，返回最先拿到的可播放换源结果；全部失败返回 null。
      * 每档地址拉取首字节验证，避免换到另一个同样防盗链 / 拉不动的源。
+     *
+     * <p>并发而不是串行：源1 这类已经挂掉的源会卡在连接超时上，串行时后面的好源
+     * 要等它超时才能开始，换源就慢得离谱。现在所有候选同时起跑，谁先成功用谁；
+     * 总耗时以 {@code deadlineMs} 封顶，单个源失败不影响其它源。
      */
     public static Result find(Book failed, Chapter current, int globalIndex,
                               Set<String> tried, long deadlineMs) {
-        Result none = null;
-        if (failed == null) return none;
-        long deadline = System.currentTimeMillis() + deadlineMs;
-        List<Source> candidates = candidates(failed, tried);
-        for (Source s : candidates) {
-            if (System.currentTimeMillis() >= deadline) break;
-            try {
-                Result r = trySource(s, failed, current, globalIndex, deadline);
-                if (r != null) return r;
-            } catch (Exception ignored) {
-                // 单个源失败不影响换源链继续
-            }
+        if (failed == null) return null;
+        final long deadline = System.currentTimeMillis() + Math.max(1000L, deadlineMs);
+        final List<Source> candidates = candidates(failed, tried);
+        if (candidates.isEmpty()) return null;
+
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(
+                Math.min(candidates.size(), 4), new java.util.concurrent.ThreadFactory() {
+                    @Override public Thread newThread(Runnable r) {
+                        Thread t = new Thread(r, "shiyin-switch");
+                        t.setDaemon(true);
+                        return t;
+                    }
+                });
+        java.util.concurrent.CompletionService<Result> done =
+                new java.util.concurrent.ExecutorCompletionService<>(pool);
+        for (final Source s : candidates) {
+            done.submit(new java.util.concurrent.Callable<Result>() {
+                @Override public Result call() {
+                    try {
+                        return trySource(s, failed, current, globalIndex, deadline);
+                    } catch (Exception ignored) {
+                        return null; // 单个源失败不影响换源链继续
+                    }
+                }
+            });
         }
-        return none;
+        try {
+            for (int i = 0; i < candidates.size(); i++) {
+                long remain = deadline - System.currentTimeMillis();
+                if (remain <= 0) break;
+                java.util.concurrent.Future<Result> f =
+                        done.poll(remain, java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (f == null) break;
+                Result r = f.get();
+                if (r != null) return r;
+            }
+        } catch (Exception ignored) {
+            // 超时 / 中断都按「没换到」处理，由调用方回落到原始错误
+        } finally {
+            pool.shutdownNow();
+        }
+        return null;
     }
 
     private static Result trySource(Source s, Book failed, Chapter current,
@@ -156,7 +188,7 @@ public final class SourceSwitch {
         if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
             return null;
         }
-        int timeout = (int) Math.min(5000L, Math.max(2000L, deadline - System.currentTimeMillis()));
+        int timeout = (int) Math.min(3000L, Math.max(1500L, deadline - System.currentTimeMillis()));
         probeFirstBytes(url, timeout);
 
         Result r = new Result();

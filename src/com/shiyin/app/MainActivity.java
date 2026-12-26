@@ -13,9 +13,10 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.FrameLayout;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
@@ -52,7 +53,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
     private ImgView miniCover;
     private TextView miniTitle;
     private TextView miniSub;
-    private TextView miniBtn;
+    private ImageView miniBtn;
     private final TextView[] tabs = new TextView[4];
 
     private int tab = 0;
@@ -203,12 +204,16 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         kidBanner.setVisibility(View.VISIBLE);
 
-        TextView mark = Ui.bold(this, "🧸", 15f, Ui.TEAL);
+        ImageView mark = Ui.icon(this, R.drawable.ic_kid_shield, 18, Ui.TEAL);
         kidBanner.addView(mark);
 
-        TextView text = Ui.bold(this, "  青少年模式 · 仅显示儿童内容", 13.5f, Ui.TEAL);
+        TextView text = Ui.bold(this, "青少年模式 · 仅显示儿童内容", 13.5f, Ui.TEAL);
         text.setMaxLines(1);
         text.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.leftMargin = Ui.dp(this, 6);
+        text.setLayoutParams(tlp);
         kidBanner.addView(text);
         return kidBanner;
     }
@@ -244,10 +249,10 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         gap.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         compactBar.addView(gap);
 
-        TextView icon = Ui.text(this, "🔍", 16f, Ui.AMBER);
-        icon.setGravity(Gravity.CENTER);
+        ImageView icon = Ui.icon(this, R.drawable.ic_search, 22, Ui.AMBER);
         icon.setContentDescription("搜索");
         icon.setBackground(Ui.round(Ui.BG2, 22, this));
+        icon.setPadding(Ui.dp(this, 11), Ui.dp(this, 11), Ui.dp(this, 11), Ui.dp(this, 11));
         icon.setLayoutParams(new LinearLayout.LayoutParams(
                 Ui.dp(this, 44), Ui.dp(this, 44)));
         icon.setOnClickListener(new View.OnClickListener() {
@@ -293,12 +298,19 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 startActivity(new Intent(MainActivity.this, com.shiyin.app.ui.SearchActivity.class));
             }
         });
-        TextView hint = Ui.text(this, "🔍   搜索书名、作者、分类", 15f, Ui.DIM2);
+        ImageView searchIcon = Ui.icon(this, R.drawable.ic_search, 19, Ui.DIM2);
+        searchBox.addView(searchIcon);
+
+        TextView hint = Ui.text(this, "搜索书名、作者、分类", 15f, Ui.DIM2);
         hint.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.leftMargin = Ui.dp(this, 9);
+        hint.setLayoutParams(hlp);
         searchBox.addView(hint);
         col.addView(searchBox);
 
-        // 青少年模式提示条跟着大标题走：在顶部时看得见，滚下去后紧凑条里有 🧸 标识。
+        // 青少年模式提示条跟着大标题走：在顶部时看得见，滚下去后紧凑条里有盾牌图标标识。
         if (KidMode.enabled()) {
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -363,8 +375,8 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         col.addView(miniSub);
         mini.addView(col);
 
-        miniBtn = Ui.text(this, "▶", 20f, Ui.AMBER);
-        miniBtn.setGravity(Gravity.CENTER);
+        miniBtn = Ui.icon(this, R.drawable.ic_mini_play, 22, Ui.AMBER);
+        miniBtn.setContentDescription("播放");
         miniBtn.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
         miniBtn.setLayoutParams(new LinearLayout.LayoutParams(
                 Ui.dp(this, 44), Ui.dp(this, 44)));
@@ -376,10 +388,11 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         });
         mini.addView(miniBtn);
 
-        TextView next = Ui.text(this, "⏭", 18f, Ui.DIM);
-        next.setGravity(Gravity.CENTER);
+        ImageView next = Ui.icon(this, R.drawable.ic_mini_next, 22, Ui.DIM);
+        next.setContentDescription("下一集");
+        next.setPadding(Ui.dp(this, 11), 0, Ui.dp(this, 11), 0);
         next.setLayoutParams(new LinearLayout.LayoutParams(
-                Ui.dp(this, 40), Ui.dp(this, 44)));
+                Ui.dp(this, 44), Ui.dp(this, 44)));
         next.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -401,8 +414,9 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         bar.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
 
         String[] names = {"首页", "分类", "书架", "我的"};
-        // 语义清楚、形状简单的彩色符号：小朋友可直接按图找入口，不靠颜色单独区分。
-        String[] icons = {"🏡", "🧸", "📚", "😊"};
+        // 矢量图标：不依赖系统 emoji 字体，老机型 / 精简 ROM 上不会缺字变成豆腐块。
+        int[] icons = {R.drawable.ic_tab_home, R.drawable.ic_tab_category,
+                R.drawable.ic_tab_shelf, R.drawable.ic_tab_profile};
         for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout item = new LinearLayout(this);
@@ -411,6 +425,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
             item.setMinimumHeight(Ui.dp(this, 48));
             item.setLayoutParams(new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            item.setContentDescription(names[i]);
             item.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -418,8 +433,8 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 }
             });
 
-            TextView ic = Ui.text(this, icons[i], 20f, Ui.DIM);
-            ic.setGravity(Gravity.CENTER);
+            ImageView ic = Ui.icon(this, icons[i], 24, Ui.DIM);
+            ic.setAlpha(0.55f);
             item.addView(ic);
 
             TextView t = Ui.text(this, names[i], 11.5f, Ui.DIM);
@@ -443,13 +458,13 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
             tabs[k].setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             View parent = (View) tabs[k].getParent();
             View ic = (View) parent.getTag();
-            if (ic instanceof TextView) {
-                ((TextView) ic).setAlpha(on ? 1f : 0.55f);
+            if (ic instanceof ImageView) {
+                ((ImageView) ic).setColorFilter(on ? Ui.AMBER : Ui.DIM);
+                ic.setAlpha(on ? 1f : 0.55f);
             }
         }
         if (compactTitle != null) {
-            if (i == 0) compactTitle.setText(KidMode.enabled() ? "🧸 拾音" : "拾音");
-            else compactTitle.setText(new String[]{"拾音", "分类", "书架", "我的"}[i]);
+            compactTitle.setText(new String[]{"拾音", "分类", "书架", "我的"}[i]);
         }
         if (i == 0) showHome();
         else if (i == 1) showCats();
@@ -822,7 +837,14 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
 
     private void addEntryGrid(LinearLayout body, List<Cat> entries, String header) {
         body.addView(Widgets.sectionHeader(this, header, null, null));
-        final String[] emojis = {"🧸", "📖", "🎵", "🌏", "🖍", "🎨", "🚀", "🌙"};
+        // 矢量图标，与卡片顺序一一对应：益智故事 / 儿童文学 / 国学启蒙 / 家教育儿 /
+        // 卡通动画 / 少儿名著 / 儿歌童谣 / 少儿科普。不用 emoji，避免老机型缺字。
+        final int[] icons = {
+                R.drawable.ic_cat_idea, R.drawable.ic_cat_book,
+                R.drawable.ic_cat_scroll, R.drawable.ic_cat_globe,
+                R.drawable.ic_cat_crayon, R.drawable.ic_cat_star,
+                R.drawable.ic_cat_music, R.drawable.ic_cat_rocket,
+        };
         LinearLayout row = null;
         for (int i = 0; i < entries.size(); i++) {
             if (i % 2 == 0) {
@@ -832,7 +854,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
             }
             final Cat cat = entries.get(i);
             int tint = i % Ui.TINTS.length;
-            View card = Widgets.entryCard(this, emojis[i % emojis.length], cat.name, "",
+            View card = Widgets.entryCard(this, icons[i % icons.length], cat.name, "",
                     Ui.TINTS[tint], Ui.TINT_INK[tint], new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             if (cat.id != null && cat.id.startsWith("kw:")) {
@@ -862,12 +884,24 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
     }
 
     private void addBookSection(LinearLayout body, String title, List<Book> books, int limit) {
+        addBookSection(body, title, books, limit, false);
+    }
+
+    /**
+     * @param direct true：点卡片直接进这本书的详情页（书架「继续收听」用）；
+     *               false：点卡片走跨源搜索（首页推荐用，哪家能播听哪家）
+     */
+    private void addBookSection(LinearLayout body, String title, List<Book> books, int limit,
+                                final boolean direct) {
         body.addView(Widgets.sectionHeader(this, title, null, null));
         LinearLayout row = Widgets.hbox(this);
         for (int i = 0; i < Math.min(limit, books.size()); i++) {
             final Book book = books.get(i);
             row.addView(Widgets.bookCard(this, book, Widgets.CARD_W, new View.OnClickListener() {
-                @Override public void onClick(View view) { searchForBook(book); }
+                @Override public void onClick(View view) {
+                    if (direct) openBook(book);
+                    else searchForBook(book);
+                }
             }));
         }
         body.addView(Widgets.hscroll(this, row));
@@ -1103,9 +1137,13 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                         .putExtra("q", keyword));
             }
         });
-        TextView t = Ui.text(this, "🔍   " + keyword, 16f, Ui.TEXT);
-        t.setLayoutParams(new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView ic = Ui.icon(this, R.drawable.ic_search, 18, Ui.DIM2);
+        row.addView(ic);
+        TextView t = Ui.text(this, keyword, 16f, Ui.TEXT);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = Ui.dp(this, 10);
+        t.setLayoutParams(tlp);
         row.addView(t);
         TextView arrow = Ui.text(this, "›", 20f, Ui.DIM2);
         row.addView(arrow);
@@ -1284,7 +1322,8 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         page.addView(sv);
 
         if (!recent.isEmpty()) {
-            addBookSection(body, "继续收听", recent, recent.size());
+            // 继续收听是「回到这本书接着听」，直接进详情页（有「继续第 N 集」），不再绕去搜索
+            addBookSection(body, "继续收听", recent, recent.size(), true);
         }
 
         body.addView(Widgets.sectionHeader(this, "我的书架",
@@ -2269,9 +2308,21 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         com.shiyin.app.model.Chapter c = p.chapter();
         miniSub.setText(c == null ? "" : c.title);
         int st = p.state();
-        if (st == Player.LOADING) miniBtn.setText("…");
-        else if (st == Player.PLAYING) miniBtn.setText("❚❚");
-        else miniBtn.setText("▶");
+        int icon;
+        String desc;
+        if (st == Player.LOADING) {
+            icon = R.drawable.ic_mini_loading;
+            desc = "正在加载";
+        } else if (st == Player.PLAYING) {
+            icon = R.drawable.ic_mini_pause;
+            desc = "暂停";
+        } else {
+            icon = R.drawable.ic_mini_play;
+            desc = "播放";
+        }
+        miniBtn.setImageResource(icon);
+        miniBtn.setContentDescription(desc);
+        miniBtn.setColorFilter(Ui.AMBER);
     }
 
     @Override

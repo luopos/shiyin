@@ -29,6 +29,12 @@ import java.util.Map;
  */
 public final class JsonSource extends Source {
 
+    /**
+     * 取播放地址的单次超时。源站挂了（连接超时）时不能像搜索那样退避重试 4 轮，
+     * 否则用户要干等一分钟才等到自动换源；这里 6 秒拿不到就失败，交给上层换源。
+     */
+    private static final int PLAY_TIMEOUT_MS = 6000;
+
     private final JSONObject spec;
     private final String id;
     private final String name;
@@ -352,7 +358,8 @@ public final class JsonSource extends Source {
         String url = url(block, vars("chapterId", chapter == null ? "" : chapter.id,
                 "id", chapter == null ? "" : chapter.bookId, "page", 1,
                 "page0", 0, "page1", 2, "kw", "", "cat", ""));
-        JSONObject root = fetch(url);
+        // 播放地址走单次请求：源站不可达时快速失败，立即交给自动换源，不在这里耗一分钟
+        JSONObject root = fetchOnce(url);
         String field = text(block, "field");
         String value = field.length() == 0 ? "" : string(root, field);
         if (value.length() == 0) throw new IOException("订阅源没有返回播放地址");
@@ -391,6 +398,18 @@ public final class JsonSource extends Source {
         if (url == null || url.length() == 0) throw new IOException("订阅源未配置接口地址");
         Http.Resp r = Http.get(url, headers.isEmpty() ? null : headers, Http.UA);
         if (!r.ok()) throw new IOException("订阅源返回 HTTP " + r.code);
+        return parseJson(r);
+    }
+
+    /** 播放地址专用：单次请求、短超时，不做 429/5xx 退避重试。 */
+    private JSONObject fetchOnce(String url) throws IOException {
+        if (url == null || url.length() == 0) throw new IOException("订阅源未配置接口地址");
+        Http.Resp r = Http.once(url, headers.isEmpty() ? null : headers, Http.UA, PLAY_TIMEOUT_MS);
+        if (!r.ok()) throw new IOException("订阅源返回 HTTP " + r.code);
+        return parseJson(r);
+    }
+
+    private static JSONObject parseJson(Http.Resp r) throws IOException {
         String body = r.text == null ? "" : r.text.trim();
         if (body.length() == 0) throw new IOException("订阅源返回了空内容");
         try {

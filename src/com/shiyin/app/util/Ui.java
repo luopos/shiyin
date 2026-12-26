@@ -127,6 +127,23 @@ public final class Ui {
         return t;
     }
 
+    /**
+     * 矢量图标。emoji 在不同 ROM / 字体版本上会缺字或变成豆腐块，
+     * 界面图标统一走 drawable + tint，不依赖系统 emoji 字体。
+     *
+     * @param resId  矢量 drawable 资源
+     * @param sizeDp 图标边长（dp）
+     * @param tint   着色（未选中/选中由调用方切换）
+     */
+    public static android.widget.ImageView icon(Context c, int resId, float sizeDp, int tint) {
+        android.widget.ImageView iv = new android.widget.ImageView(c);
+        iv.setImageResource(resId);
+        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        iv.setColorFilter(tint);
+        iv.setLayoutParams(new ViewGroup.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
+        return iv;
+    }
+
     public static View spacer(Context c, int hDp) {
         View v = new View(c);
         v.setLayoutParams(new ViewGroup.LayoutParams(1, dp(c, hDp)));
