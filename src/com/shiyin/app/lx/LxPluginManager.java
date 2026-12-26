@@ -351,20 +351,28 @@ public final class LxPluginManager {
 
     /** 洛雪音源音质自适应：Wi-Fi 自动最高档；蜂窝按用户偏好起步，不支持则自动回退。 */
     public static String play(String pluginId, String platform, String musicInfoJson) throws Exception {
+        return play(pluginId, platform, musicInfoJson, null);
+    }
+
+    private static String play(String pluginId, String platform, String musicInfoJson,
+                               String downloadQuality) throws Exception {
         Plugin p = find(pluginId);
         if (p == null || !p.enabled) throw new IOException("这个洛雪音源已停用或被删除");
         JSONObject cap = p.sources == null ? null : p.sources.optJSONObject(platform);
         if (cap == null) throw new IOException("脚本未声明支持平台：" + platform);
-        List<String> candidates = qualityCandidates(cap);
-        String qualityMode = Prefs.quality();
-        boolean wifi = NetworkType.isWifi(appContext);
-        // Wi-Fi 遵循总策略；蜂窝网络不论 Wi-Fi 策略如何，都先按独立的蜂窝偏好试播。
-        if (!wifi) prioritizeForMobile(candidates, Prefs.mobileQuality());
-        // 同一网络策略下若上次已经验证过可播，避免反复撞不支持档位。
-        String prefKey = pluginId + ":" + platform + ":" + qualityMode + ":"
-                + (wifi ? "wifi" : "mobile") + ":" + Prefs.mobileQuality();
-        String lastGood = LAST_GOOD_QUALITY.get(prefKey);
-        if (lastGood != null && candidates.remove(lastGood)) candidates.add(0, lastGood);
+        String qualityMode = downloadQuality != null ? downloadQuality : Prefs.quality();
+        List<String> candidates = qualityCandidates(cap, qualityMode);
+        // 手动下载每集从指定档开始，既不读取也不更新在线播放的成功档位。
+        String prefKey = null;
+        if (downloadQuality == null) {
+            boolean wifi = NetworkType.isWifi(appContext);
+            String mobile = Prefs.mobileQuality();
+            if (!wifi) prioritizeForMobile(candidates, mobile);
+            prefKey = pluginId + ":" + platform + ":" + qualityMode + ":"
+                    + (wifi ? "wifi" : "mobile") + ":" + mobile;
+            String lastGood = LAST_GOOD_QUALITY.get(prefKey);
+            if (lastGood != null && candidates.remove(lastGood)) candidates.add(0, lastGood);
+        }
         long deadline = System.currentTimeMillis() + 75000L;
         String firstUrl = null;
         String lastError = "";
@@ -384,7 +392,7 @@ public final class LxPluginManager {
                 try {
                     int probeTimeout = (int) Math.min(5000L, Math.max(3000L, deadline - System.currentTimeMillis()));
                     probeFirstBytes(url, probeTimeout);
-                    LAST_GOOD_QUALITY.put(prefKey, quality);
+                    if (prefKey != null) LAST_GOOD_QUALITY.put(prefKey, quality);
                     return url;
                 } catch (Exception probeFail) {
                     lastError = quality + " 拉流失败：" + (probeFail.getMessage() == null ? "" : probeFail.getMessage());
@@ -412,9 +420,13 @@ public final class LxPluginManager {
      * 再补上常见有损档兜底。蜂窝模式会在调用处按用户偏好调整起步顺序。
      */
     public static List<String> qualityCandidates(JSONObject cap) {
+        return qualityCandidates(cap, Prefs.quality());
+    }
+
+    public static List<String> qualityCandidates(JSONObject cap, String mode) {
         List<String> out = new ArrayList<>();
         JSONArray qs = cap == null ? null : cap.optJSONArray("qualitys");
-        boolean automatic = "auto".equals(Prefs.quality());
+        boolean automatic = "auto".equals(mode);
         if (automatic) {
             for (int i = 0; qs != null && i < qs.length(); i++) {
                 addQuality(out, qs.optString(i, ""));
@@ -422,7 +434,7 @@ public final class LxPluginManager {
             addQuality(out, "320k");
             addQuality(out, "128k");
         } else {
-            String preferred = "320".equals(Prefs.quality()) ? "320k" : "128k";
+            String preferred = "320".equals(mode) ? "320k" : "128k";
             String fallback = "320k".equals(preferred) ? "128k" : "320k";
             addQuality(out, preferred);
             addQuality(out, fallback);
@@ -455,6 +467,10 @@ public final class LxPluginManager {
      * 不做付费预判 —— 有地址就是唯一判据。
      */
     public static String playRace(String platform, String musicInfoJson) throws Exception {
+        return playRace(platform, musicInfoJson, null);
+    }
+
+    static String playRace(String platform, String musicInfoJson, String downloadQuality) throws Exception {
         final List<Plugin> candidates = new ArrayList<>();
         synchronized (LxPluginManager.class) {
             for (Plugin p : PLUGINS.values()) {
@@ -467,7 +483,7 @@ public final class LxPluginManager {
             throw new IOException("没有启用的洛雪音源支持平台：" + LxPlatformSearch.shortLabel(platform));
         }
         if (candidates.size() == 1) {
-            return play(candidates.get(0).id, platform, musicInfoJson);
+            return play(candidates.get(0).id, platform, musicInfoJson, downloadQuality);
         }
 
         final List<java.util.concurrent.Future<String>> futures =
@@ -480,7 +496,7 @@ public final class LxPluginManager {
                 futures.add(pool.submit(new java.util.concurrent.Callable<String>() {
                     @Override public String call() {
                         try {
-                            String url = play(p.id, platform, musicInfoJson);
+                            String url = play(p.id, platform, musicInfoJson, downloadQuality);
                             if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
                                 return url;
                             }

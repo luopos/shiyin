@@ -38,12 +38,14 @@ public final class QualityPolicyTest extends Instrumentation {
         Bundle out = new Bundle();
         String prevMode = null;
         String prevMobile = null;
+        String prevDownload = null;
         LxPluginManager.Plugin plugin = null;
         try {
             Prefs.init(getTargetContext());
             LxPluginManager.init(getTargetContext());
             prevMode = Prefs.quality();
             prevMobile = Prefs.mobileQuality();
+            prevDownload = Prefs.downloadQuality();
 
             // 1) 存储层：默认自动；非法值回落自动；蜂窝偏好只认 128/320。
             Prefs.setQuality("auto");
@@ -61,6 +63,16 @@ public final class QualityPolicyTest extends Instrumentation {
             check("128".equals(Prefs.mobileQuality()), "蜂窝偏好可设为 128");
             Prefs.setMobileQuality("nonsense");
             check("128".equals(Prefs.mobileQuality()), "非法蜂窝偏好回落到 128");
+
+            Prefs.setDownloadQuality("320");
+            check("128".equals(Prefs.quality()) && "128".equals(Prefs.mobileQuality()), "离线设置不影响在线播放");
+            check("320k".equals(LxPluginManager.qualityCandidates(null, Prefs.downloadQuality()).get(0)), "下载优先 320");
+            Prefs.setQuality("auto");
+            check("320".equals(Prefs.downloadQuality()), "在线设置不影响下载");
+            Prefs.setDownloadQuality("auto");
+            check("auto".equals(Prefs.downloadQuality()), "支持自动下载音质");
+            Prefs.setDownloadQuality("invalid");
+            check("128".equals(Prefs.downloadQuality()), "非法下载音质回落 128");
 
             // 2) 候选顺序：自动模式按音源声明顺序（最高档在前）往下退。
             Prefs.setQuality("auto");
@@ -123,6 +135,7 @@ public final class QualityPolicyTest extends Instrumentation {
             if (prevMode != null) {
                 try { Prefs.setQuality(prevMode); } catch (Throwable ignored) { }
             }
+            if (prevDownload != null) Prefs.setDownloadQuality(prevDownload);
             if (prevMobile != null) {
                 try { Prefs.setMobileQuality(prevMobile); } catch (Throwable ignored) { }
             }

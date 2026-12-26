@@ -10,7 +10,7 @@ import java.security.MessageDigest;
 /**
  * 本地音频缓存。
  *
- * <p>下载整本、播放时自动缓存，都落到应用私有目录 {@code files/audio/}，
+ * <p>整本下载和自动缓存优先使用可移除存储的应用目录，否则使用内置 {@code files/audio/}，
  * 不需要存储权限，卸载即清。文件名由「源 + 书号 + 章节 id」的 SHA-256 前 32 位决定，
  * 不依赖章节标题，也不依赖在线地址；同一集无论走哪条线路都落同一个文件。
  *
@@ -47,7 +47,27 @@ public final class AudioStore {
 
     /** 该章节的本地缓存文件（不管存不存在）。 */
     public static File file(Context c, String source, String bookId, Chapter chapter) {
-        return new File(dir(c), hash(key(source, bookId, chapter)) + ".audio");
+        String name = hash(key(source, bookId, chapter)) + ".audio";
+        for (File root : roots(c)) {
+            File f = new File(root, name);
+            if (f.isFile() && f.canRead() && f.length() >= MIN_BYTES) return f;
+        }
+        return new File(dir(c), name);
+    }
+
+    static java.util.List<File> roots(Context c) {
+        java.util.List<File> roots = new java.util.ArrayList<>();
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            try {
+                for (File base : c.getExternalFilesDirs(null)) {
+                    if (base == null || !android.os.Environment.isExternalStorageRemovable(base)) continue;
+                    File root = new File(base, DIR);
+                    if ((root.isDirectory() || root.mkdirs()) && !roots.contains(root)) roots.add(root);
+                }
+            } catch (RuntimeException unavailable) { /* 卡已卸载 */ }
+        }
+        roots.add(dir(c));
+        return roots;
     }
 
     /** 是否已有可用的本地缓存。 */
@@ -67,8 +87,11 @@ public final class AudioStore {
     public static void delete(Context c, String source, String bookId, Chapter chapter) {
         if (c == null || chapter == null) return;
         try {
-            File f = file(c, source, bookId, chapter);
-            if (f.exists()) f.delete();
+            String name = hash(key(source, bookId, chapter)) + ".audio";
+            for (File root : roots(c)) {
+                File f = new File(root, name);
+                if (f.isFile()) f.delete();
+            }
         } catch (Exception ignored) {
         }
     }
@@ -77,10 +100,10 @@ public final class AudioStore {
     public static long totalBytes(Context c) {
         if (c == null) return 0;
         long sum = 0;
-        File[] files = dir(c).listFiles();
-        if (files == null) return 0;
-        for (File f : files) {
-            if (f != null && f.isFile()) sum += f.length();
+        for (File root : roots(c)) {
+            File[] files = root.listFiles();
+            if (files == null) continue;
+            for (File f : files) if (f.isFile()) sum += f.length();
         }
         return sum;
     }
@@ -88,14 +111,11 @@ public final class AudioStore {
     /** 清空全部音频缓存。 */
     public static void clear(Context c) {
         if (c == null) return;
-        File[] files = dir(c).listFiles();
-        if (files == null) return;
-        for (File f : files) {
-            if (f != null && f.isFile()) {
-                try {
-                    f.delete();
-                } catch (Exception ignored) {
-                }
+        for (File root : roots(c)) {
+            File[] files = root.listFiles();
+            if (files == null) continue;
+            for (File f : files) if (f.isFile()) {
+                try { f.delete(); } catch (Exception ignored) { }
             }
         }
     }

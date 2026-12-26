@@ -215,6 +215,7 @@ public class DetailActivity extends Activity {
             downloadBtn.setText("下载离线");
             downloadStatus.setText("整本下载，每集上限 30 MB，建议使用 Wi-Fi");
         }
+        if (t != null && !running && t.message != null && t.message.contains("空间不足")) downloadStatus.setText(t.message);
         if (adapter != null) adapter.setCachedIds(Prefs.offlineChapterIds(book.source, book.id));
     }
 
@@ -245,7 +246,7 @@ public class DetailActivity extends Activity {
         }
         d.downloadBook(this, book);
         refreshDownloadUi();
-        Ui.toast(this, hasCache ? "继续下载剩余章节" : "开始下载整本");
+        // 空间检查由下载线程执行，避免预先提示已开始下载。
     }
 
     private View build() {

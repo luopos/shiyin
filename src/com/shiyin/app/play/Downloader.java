@@ -139,6 +139,7 @@ public final class Downloader {
         Task existing = tasks.get(k);
         if (existing != null && existing.running) return;
 
+        final String quality = Prefs.downloadQuality();
         final Task t = new Task();
         t.book = copyMeta(book);
         t.running = true;
@@ -153,7 +154,7 @@ public final class Downloader {
         notifyChanged(t);
         bookPool.execute(new Runnable() {
             @Override public void run() {
-                runBook(app, t);
+                runBook(app, t, quality);
             }
         });
     }
@@ -193,9 +194,10 @@ public final class Downloader {
         notifyChanged(null, 0, 0, false, "已清空离线缓存");
     }
 
-    private void runBook(Context ctx, Task t) {
+    private void runBook(Context ctx, Task t, String quality) {
         final Book book = t.book;
         try {
+            checkSpace(ctx, AudioStore.totalBytes(ctx), 1024);
             // 1) 逐页拉目录，直到没有更多
             List<Chapter> all = new ArrayList<>();
             int total = t.total;
@@ -239,13 +241,15 @@ public final class Downloader {
                     continue;
                 }
                 try {
-                    String url = s.audio(c);
+                    String url = s.downloadAudio(c, quality);
                     if (url == null || url.length() == 0) throw new IOException("拿不到播放地址");
-                    long size = fetch(url, AudioStore.file(ctx, book.source, book.id, c), t);
+                    long size = fetch(ctx, url, AudioStore.file(ctx, book.source, book.id, c), t);
                     Prefs.markOffline(book, t.total, c, size);
                     syncCounts(t);
                     notifyChanged(t);
                     consecutiveFail = 0;
+                } catch (SpaceError full) {
+                    throw full;
                 } catch (Exception e) {
                     if (t.cancelled) break;
                     t.failed++;
@@ -296,7 +300,7 @@ public final class Downloader {
                     if (s == null) return;
                     String url = s.audio(ch);
                     if (url == null || url.length() == 0) return;
-                    long size = fetch(url, AudioStore.file(app, meta.source, meta.id, ch), null);
+                    long size = fetch(app, url, AudioStore.file(app, meta.source, meta.id, ch), null);
                     Prefs.markOffline(meta, 0, ch, size);
                 } catch (Exception ignored) {
                     // 自动缓存失败不影响播放
@@ -320,8 +324,33 @@ public final class Downloader {
     }
 
     /** 把 URL 下载到 target（先写 .part 再改名）；失败/取消不留半成品。 */
-    private static long fetch(String url, File target, Task task) throws IOException {
-        File part = AudioStore.partFile(target);
+    private static final class SpaceError extends IOException {
+        SpaceError(String msg) { super(msg); }
+    }
+
+    private static void checkSpace(Context ctx, long used, long needed) throws SpaceError {
+        checkQuota(used, needed);
+        for (File root : AudioStore.roots(ctx)) {
+            if (root.canWrite() && root.getUsableSpace() >= needed) return;
+        }
+        throw new SpaceError("设备空间不足，请清理存储空间");
+    }
+
+    private static void checkQuota(long used, long needed) throws SpaceError {
+        if (needed > Prefs.offlineLimitMb() * 1024L * 1024L - used)
+            throw new SpaceError("离线空间不足，请在「我的」清理缓存或提高容量上限");
+    }
+
+    // 两条队列共享写入锁，防止同一份剩余额度被同时占用。
+    private static synchronized long fetch(Context ctx, String url, File target, Task task) throws IOException {
+        for (File root : AudioStore.roots(ctx)) {
+            File existing = new File(root, target.getName());
+            if (existing.isFile() && existing.canRead() && AudioStore.isUsable(existing.length())) return existing.length();
+        }
+        long used = AudioStore.totalBytes(ctx);
+        checkSpace(ctx, used, 1024);
+        File destination = null;
+        File part = null;
         HttpURLConnection c = null;
         InputStream in = null;
         FileOutputStream out = null;
@@ -339,13 +368,29 @@ public final class Downloader {
             String type = c.getContentType();
             if (type != null && (type.startsWith("text/") || type.contains("json")))
                 throw new IOException("返回内容不是音频");
+            checkQuota(used, Math.max(1024L, expected));
+            for (File root : AudioStore.roots(ctx)) {
+                // 未声明长度时为可移除卡预留一整集空间，避免中途写满。
+                long needed = expected > 0 ? expected : (root.equals(AudioStore.dir(ctx)) ? 1024 : limit);
+                if (!root.canWrite() || root.getUsableSpace() < needed) continue;
+                destination = new File(root, target.getName());
+                part = AudioStore.partFile(destination);
+                try {
+                    out = new FileOutputStream(part);
+                    break;
+                } catch (IOException | SecurityException unavailable) {
+                    part = null;
+                }
+            }
+            if (out == null) throw new SpaceError("设备空间不足或存储不可写，请检查存储卡及手机空间");
             in = c.getInputStream();
-            out = new FileOutputStream(part);
             byte[] buf = new byte[16384];
             long written = 0;
             int n;
             while ((n = in.read(buf)) > 0) {
                 if (written + n > limit) throw new IOException("单集超过 30 MB");
+                checkQuota(used + written, n);
+                if (part.getUsableSpace() < n) throw new SpaceError("设备空间不足，请清理存储空间");
                 out.write(buf, 0, n);
                 written += n;
                 if (task != null && task.cancelled) throw new IOException("已取消");
@@ -358,7 +403,7 @@ public final class Downloader {
             if (!AudioStore.isUsable(written)) throw new IOException("内容过小");
             if (expected >= 0 && written != expected) throw new IOException("下载不完整");
             if (task != null && task.cancelled) throw new IOException("已取消");
-            if (!part.renameTo(target)) throw new IOException("写入缓存失败");
+            if (!part.renameTo(destination)) throw new IOException("写入缓存失败");
             return written;
         } catch (IOException e) {
             try { if (out != null) out.close(); } catch (Exception ignored) { }

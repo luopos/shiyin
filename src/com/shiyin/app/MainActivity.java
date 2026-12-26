@@ -32,6 +32,7 @@ import com.shiyin.app.play.Downloader;
 import com.shiyin.app.play.Player;
 import com.shiyin.app.source.Source;
 import com.shiyin.app.source.SourceHealth;
+import com.shiyin.app.source.SearchMatch;
 import com.shiyin.app.source.Sources;
 import com.shiyin.app.source.Subscriptions;
 import com.shiyin.app.store.Prefs;
@@ -44,6 +45,7 @@ import com.shiyin.app.util.ImgView;
 import com.shiyin.app.util.Ui;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 /** 主界面：首页 / 分类 / 书架 / 我的 四个 tab + 底部迷你播放条。 */
@@ -75,13 +77,18 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
     /** 常驻的紧凑导航条：首页滚过大标题后出现，其它 tab 一直显示。 */
     private LinearLayout compactBar;
     private TextView compactTitle;
+    private static final java.util.concurrent.ExecutorService HOME_POOL =
+            java.util.concurrent.Executors.newFixedThreadPool(4);
+
     /** 上次渲染时的青少年模式状态，用来判断是否需要整体重建首页。 */
     private boolean renderedKidMode;
 
-    /** 只有洛雪源的首页兜底关键词；普通模式首先使用 lrts 首页真实推荐。 */
-    private static final String[] LX_HOME_KEYWORDS = {"睡前故事", "儿童故事", "童话故事", "儿歌"};
-    /** 最多让几个洛雪渠道贡献兜底板块，脚本多时不至于一次刷新打一堆请求。 */
-    private static final int LX_HOME_SOURCES = 2;
+    /** 综合推荐书单：独立于任何已安装音源，只有洛雪内容入口时首页照样有内容。 */
+    private static final String FEED_SOURCE = "feed";
+    private static final String[] CLASSICS = {"三国演义", "西游记", "红楼梦", "水浒传", "茶馆", "骆驼祥子", "围城", "朝花夕拾"};
+    private static final String[] KIDS = {"安徒生童话", "格林童话", "伊索寓言", "小王子", "小蝌蚪找妈妈", "十万个为什么", "成语故事", "中国神话故事"};
+    /** 分类页在没有分类树时给的儿童主题搜索快捷入口，不是首页推荐。 */
+    private static final String[] KID_THEME_KEYWORDS = {"睡前故事", "儿童故事", "童话故事", "儿歌"};
 
     private static final class Section {
         String label = "";
@@ -498,40 +505,48 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
      * 首页缓存版本。青少年模式拼上 {@code +kid}，两套内容各自独立缓存，
      * 关掉模式立刻回到正常的通用推荐，不会互相污染。
      */
-    private static String sourceHomeVersion(Source source) {
-        String base = source instanceof com.shiyin.app.source.JsonSource
-                ? ((com.shiyin.app.source.JsonSource) source).homeCacheVersion()
-                : source.getClass().getName() + ":" + source.name();
-        return KidMode.enabled() ? base + "+kid" : base;
-    }
-
     private static String homeVersion(List<Source> sources) {
-        StringBuilder key = new StringBuilder();
-        for (Source source : sources) {
-            key.append(source.id().length()).append(':').append(source.id())
-                    .append(':').append(sourceHomeVersion(source)).append('\n');
+        StringBuilder key = new StringBuilder(KidMode.enabled() ? "kid-v3\n" : "general-v3\n");
+        for (Source source : sources) if (!source.id().startsWith("lx_")) {
+            key.append(source.id().length()).append(':').append(source.id()).append('\n');
         }
         return key.toString();
     }
 
-    private static void appendHome(List<Section> out, Source source,
+    private static String aggregateHomeKey() {
+        return KidMode.enabled() ? "recommendation.kid.v3" : "recommendation.general.v3";
+    }
+
+    private static void appendHome(List<Section> out,
             List<com.shiyin.app.source.JsonSource.HomeSection> sections) {
-        for (com.shiyin.app.source.JsonSource.HomeSection cached : sections) {
+        if (sections == null) return;
+        for (com.shiyin.app.source.JsonSource.HomeSection item : sections) {
             Section section = new Section();
-            // 推荐区块只显示内容主题，不暴露「源1 / 源3」这样的内部来源编号。
-            // 旧缓存里板块名带着来源前缀（「源1 · 听友推荐」），读出来时一并剥掉。
-            String label = stripSourcePrefix(cached.label);
-            section.label = label.length() == 0 ? "为你推荐" : label;
-            // 洛雪板块只会来自儿童关键词，缓存读回来时补回 kidSafe（该字段不落盘）。
-            if (source.id() != null && source.id().startsWith("lx_") && cached.books != null) {
-                for (Book book : cached.books) {
-                    if (book != null) book.kidSafe = true;
+            section.label = stripSourcePrefix(item.label);
+            if (section.label.isEmpty()) section.label = KidMode.enabled() ? "儿童精选" : "今日精选";
+            // 落盘的 kidSafe 不持久，缓存读回来时给独立精选书单补回标记。
+            if (KidMode.enabled() && item.books != null) {
+                for (Book book : item.books) {
+                    if (book != null && FEED_SOURCE.equals(book.source)) book.kidSafe = true;
                 }
             }
-            section.books = cached.books;
-            out.add(section);
+            section.books = cleanAndDedupe(item.books, KidMode.enabled());
+            if (!section.books.isEmpty()) out.add(section);
         }
     }
+
+    private static com.shiyin.app.source.JsonSource.HomeSection toHomeSection(Section section) {
+        return new com.shiyin.app.source.JsonSource.HomeSection(section.label, section.books);
+    }
+
+    private static void saveAggregatedHome(List<Section> sections) {
+        List<com.shiyin.app.source.JsonSource.HomeSection> stored = new ArrayList<>();
+        for (Section section : sections) stored.add(toHomeSection(section));
+        Prefs.saveRecommendation(aggregateHomeKey(), KidMode.enabled() ? "kid-v3" : "general-v3",
+                stored, System.currentTimeMillis());
+    }
+
+
 
     /** 去掉板块名里的来源前缀：「源1 · 听友推荐」→「听友推荐」，「酷我 · 热歌」→「热歌」。 */
     private static String stripSourcePrefix(String raw) {
@@ -540,15 +555,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         int cut = label.indexOf(" · ");
         if (cut <= 0) return label;
         String head = label.substring(0, cut).trim();
-        if (head.length() > 1 && head.charAt(0) == '源'
-                && Character.isDigit(head.charAt(1))) {
-            return label.substring(cut + 3).trim();
-        }
-        for (Source installed : Sources.installed()) {
-            if (installed.name() != null && installed.name().equals(head)) {
-                return label.substring(cut + 3).trim();
-            }
-        }
+        if (head.length() > 0 && head.length() <= 18) return label.substring(cut + 3).trim();
         return label;
     }
 
@@ -569,16 +576,14 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 }
             });
             homePage.addView(homeScroll);
+            Prefs.CachedHome aggregate = Prefs.recommendation(aggregateHomeKey(),
+                    KidMode.enabled() ? "kid-v3" : "general-v3");
             List<Section> cached = new ArrayList<>();
-            for (Source source : sources) {
-                Prefs.CachedHome data = Prefs.cachedHome(source.id(), sourceHomeVersion(source));
-                if (data != null) appendHome(cached, source, data.sections);
-            }
-            if (!cached.isEmpty() || sources.isEmpty()) renderHome(homeBody, cached, sources.isEmpty());
+            if (aggregate != null) appendHome(cached, aggregate.sections);
+            if (!cached.isEmpty() || sources.isEmpty()) renderHome(homeBody, cached, false);
         }
         // 直接复用原页面，连纵向与横向滚动位置都保留。
         if (homePage.getParent() != content) setPage(homePage);
-        if (sources.isEmpty()) return;
         if (homeLoading) {
             if (homeBody.getChildCount() == 0) {
                 homeBody.addView(buildHomeHeader());
@@ -588,10 +593,8 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         }
         boolean due = false;
         long now = System.currentTimeMillis();
-        for (Source source : sources) {
-            if (Prefs.homeRefreshDue(source.id(), sourceHomeVersion(source), now,
-                    Subscriptions.CACHE_MAX_AGE_MS)) due = true;
-        }
+        if (Prefs.recommendationRefreshDue(aggregateHomeKey(), KidMode.enabled() ? "kid-v3" : "general-v3",
+                now, Subscriptions.CACHE_MAX_AGE_MS)) due = true;
         if (!due) {
             if (homeBody.getChildCount() == 0) renderHome(homeBody, new ArrayList<>(), false);
             return;
@@ -603,89 +606,122 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
             target.addView(buildHomeHeader());
             target.addView(Widgets.loading(this, "正在加载推荐…"));
         }
-        Bg.run(() -> loadHome(sources), new Bg.Cb<List<Section>>() {
-            @Override public void ok(List<Section> sections) {
-                homeLoading = false;
-                if (isFinishing() || isDestroyed()) return;
-                if (target != homeBody || !version.equals(homeVersion(Sources.all()))) {
-                    if (tab == 0) showHome();
-                    return;
-                }
-                // 两个 Activity 等待同一批请求时，重新读取已落盘的结果。
-                int position = scroll.getScrollY();
-                renderHome(target, sections, false);
-                scroll.post(() -> scroll.scrollTo(0, position));
-                // 离开首页时也保留加载结果，返回不再重发请求。
-            }
-
-            @Override public void fail(Exception e) {
-                homeLoading = false;
-                if (isFinishing() || isDestroyed() || target != homeBody) return;
-                List<Section> cached = new ArrayList<>();
-                for (Source source : sources) {
-                    Prefs.CachedHome data = Prefs.cachedHome(source.id(), sourceHomeVersion(source));
-                    if (data != null) appendHome(cached, source, data.sections);
-                }
-                renderHome(target, cached, false);
+        HOME_POOL.execute(() -> {
+            try {
+                List<Section> result = loadHome(sources);
+                runOnUiThread(() -> {
+                    homeLoading = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (target != homeBody || !version.equals(homeVersion(Sources.all()))) {
+                        if (tab == 0) showHome();
+                        return;
+                    }
+                    int position = scroll.getScrollY();
+                    renderHome(target, result, false);
+                    scroll.post(() -> scroll.scrollTo(0, position));
+                });
+            } catch (Throwable error) {
+                runOnUiThread(() -> {
+                    homeLoading = false;
+                    if (isFinishing() || isDestroyed() || target != homeBody) return;
+                    Prefs.CachedHome data = Prefs.recommendation(aggregateHomeKey(),
+                            KidMode.enabled() ? "kid-v3" : "general-v3");
+                    List<Section> fallback = new ArrayList<>();
+                    if (data != null) appendHome(fallback, data.sections);
+                    renderHome(target, fallback, false);
+                });
             }
         });
     }
 
-    private static synchronized List<Section> loadHome(List<Source> sources) {
-        List<Section> out = new ArrayList<>();
-        int lxUsed = 0;
-        // 普通模式首页直接采用懒人听书（lrts）的推荐：它是热榜/专题，点进去走跨源搜索。
-        // 只有青少年模式才换成白名单儿童分类，其他订阅源的通用推荐不混进首页。
-        boolean preferLrts = !KidMode.enabled();
-        boolean hasLrts = false;
-        for (Source s : sources) if ("lrts".equals(s.id())) hasLrts = true;
-        preferLrts = preferLrts && hasLrts;
-        for (Source source : sources) {
-            if (preferLrts && !"lrts".equals(source.id())) continue;
-            String version = sourceHomeVersion(source);
-            Prefs.CachedHome cached = Prefs.cachedHome(source.id(), version);
-            List<com.shiyin.app.source.JsonSource.HomeSection> sections = new ArrayList<>();
-            long now = System.currentTimeMillis();
-            if (Prefs.homeRefreshDue(source.id(), version, now, Subscriptions.CACHE_MAX_AGE_MS)) {
-                try {
-                    if (KidMode.enabled()) {
-                        sections.addAll(kidHomeOf(source));
-                    } else {
-                        List<com.shiyin.app.source.JsonSource.HomeSection> generic = new ArrayList<>();
-                        if (source instanceof com.shiyin.app.source.JsonSource
-                                && ((com.shiyin.app.source.JsonSource) source).hasHome()) {
-                            generic.addAll(((com.shiyin.app.source.JsonSource) source).home());
-                        }
-                        if (generic.isEmpty() && source.hasCats()) {
-                            List<Cat> cats = source.cats();
-                            if (!cats.isEmpty()) {
-                                List<Book> books = source.page(cats.get(0), 1).books;
-                                if (books != null && !books.isEmpty()) generic.add(
-                                        new com.shiyin.app.source.JsonSource.HomeSection("", books));
-                            }
-                        }
-                        sections.addAll(generic);
+    private static List<Section> loadHome(List<Source> sources) {
+        boolean kid = KidMode.enabled();
+        String version = kid ? "kid-v3" : "general-v3";
+        Prefs.CachedHome cached = Prefs.recommendation(aggregateHomeKey(), version);
+        List<Section> result = new ArrayList<>();
+        List<Source> providers = new ArrayList<>();
+        for (Source source : sources) if (!source.id().startsWith("lx_")
+                && (source.hasCats() || source instanceof com.shiyin.app.source.JsonSource)) providers.add(source);
+        final List<List<com.shiyin.app.source.JsonSource.HomeSection>> batches =
+                new ArrayList<>(java.util.Collections.nCopies(providers.size(), null));
+        List<java.util.concurrent.Future<?>> jobs = new ArrayList<>();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(Math.max(1, Math.min(4, providers.size())));
+        try {
+            for (int i = 0; i < providers.size(); i++) {
+                final int slot = i;
+                final Source source = providers.get(i);
+                jobs.add(pool.submit(() -> {
+                    if (KidMode.enabled() != kid || Thread.currentThread().isInterrupted()) return;
+                    List<com.shiyin.app.source.JsonSource.HomeSection> sections = kid
+                            ? kidHomeOf(source) : normalHomeOf(source);
+                    if (sections.size() < 2 && KidMode.enabled() == kid) {
+                        sections.addAll(selectedBooks(source, kid, slot * 2));
                     }
-                    // 洛雪渠道只有搜索能力（没有分类树 / 首页配置）：用儿童关键词组首页板块，
-                    // 这样只装了一个落雪源时首页也有内容。
-                    if (sections.isEmpty() && source.id() != null
-                            && source.id().startsWith("lx_") && lxUsed < LX_HOME_SOURCES) {
-                        List<com.shiyin.app.source.JsonSource.HomeSection> lx = lxHomeOf(source);
-                        if (!lx.isEmpty()) {
-                            sections.addAll(lx);
-                            lxUsed++;
-                        }
-                    }
-                    Prefs.cacheHome(source.id(), version, sections, System.currentTimeMillis());
-                } catch (Exception ignored) {
-                    // 某源失败或返回空内容时保留这个源的旧推荐，不影响其它板块。
-                } finally {
-                    Prefs.markHomeAttempt(source.id(), version, System.currentTimeMillis());
+                    batches.set(slot, sections);
+                }));
+            }
+            for (java.util.concurrent.Future<?> job : jobs) {
+                try { job.get(20, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (Exception ignored) { job.cancel(true); }
+            }
+        } finally { pool.shutdownNow(); }
+        LinkedHashMap<String, Book> unique = new LinkedHashMap<>();
+        for (List<com.shiyin.app.source.JsonSource.HomeSection> batch : batches) {
+            if (batch == null) continue;
+            for (com.shiyin.app.source.JsonSource.HomeSection section : batch) {
+                List<Book> books = cleanAndDedupe(section.books, kid);
+                for (Book b : books) {
+                    String key = SearchMatch.norm(b.title);
+                    if (key.isEmpty()) key = b.source + "|" + b.id;
+                    if (!unique.containsKey(key)) unique.put(key, b);
                 }
             }
-            if (sections.isEmpty() && cached != null) sections = cached.sections;
-            appendHome(out, source, sections);
         }
+        // 独立综合书单与已安装音源无关：只有洛雪内容入口时首页照样有干净推荐，
+        // 平台已返回的同名书优先（带封面作者），书单只补齐尚未出现的条目。
+        for (Book curated : curatedFeed(kid)) {
+            String key = SearchMatch.norm(curated.title);
+            if (!unique.containsKey(key)) unique.put(key, curated);
+        }
+        if (!unique.isEmpty()) {
+            Section selected = new Section();
+            selected.label = kid ? "儿童综合精选" : "综合精选";
+            selected.books.addAll(unique.values());
+            result.add(selected);
+            saveAggregatedHome(result);
+        } else if (cached != null) {
+            appendHome(result, cached.sections);
+        }
+        long attempted = System.currentTimeMillis();
+        Prefs.markHomeAttempt(aggregateHomeKey(), version, attempted);
+        return result;
+    }
+
+    private static List<Book> curatedFeed(boolean kid) {
+        String[] titles = kid ? KIDS : CLASSICS;
+        List<Book> out = new ArrayList<>();
+        for (String title : titles) {
+            Book book = new Book(FEED_SOURCE, FEED_SOURCE + "-" + SearchMatch.norm(title), title);
+            if (kid) book.kidSafe = true;
+            out.add(book);
+        }
+        return out;
+    }
+
+    private static List<com.shiyin.app.source.JsonSource.HomeSection> normalHomeOf(Source source) {
+        List<com.shiyin.app.source.JsonSource.HomeSection> out = new ArrayList<>();
+        try {
+            if (source instanceof com.shiyin.app.source.JsonSource
+                    && ((com.shiyin.app.source.JsonSource) source).hasHome())
+                out.addAll(((com.shiyin.app.source.JsonSource) source).home());
+            if (out.isEmpty() && source.hasCats()) {
+                List<Cat> cats = source.cats();
+                if (!cats.isEmpty()) {
+                    List<Book> books = source.page(cats.get(0), 1).books;
+                    if (books != null && !books.isEmpty()) out.add(new com.shiyin.app.source.JsonSource.HomeSection("", books));
+                }
+            }
+        } catch (Exception ignored) { }
         return out;
     }
 
@@ -726,20 +762,29 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         return out;
     }
 
-    /**
-     * 洛雪渠道（没有分类树时）的兜底首页板块：固定儿童关键词各搜一页，标题过黑名单的留下。
-     */
-    private static List<com.shiyin.app.source.JsonSource.HomeSection> lxHomeOf(Source source) {
+    private static List<com.shiyin.app.source.JsonSource.HomeSection> selectedBooks(Source source, boolean kid, int offset) {
         List<com.shiyin.app.source.JsonSource.HomeSection> out = new ArrayList<>();
-        for (String keyword : LX_HOME_KEYWORDS) {
+        String[] titles = kid ? KIDS : CLASSICS;
+        int count = kid ? 8 : 4;
+        LinkedHashMap<String, Book> unique = new LinkedHashMap<>();
+        for (int i = 0; i < count && KidMode.enabled() == kid
+                && !Thread.currentThread().isInterrupted(); i++) {
+            String keyword = titles[(offset + i) % titles.length];
             try {
                 List<Book> books = source.search(keyword, 1);
                 if (books == null) continue;
                 List<Book> safe = new ArrayList<>();
                 for (Book book : books) {
-                    if (book == null || !KidMode.kidTitleAllowed(book.title)) continue;
-                    book.kidSafe = true;
-                    safe.add(book);
+                    if (book == null || (kid && !KidMode.kidTitleAllowed(book.title))) continue;
+                    String clean = cleanRecommendationTitle(book.title);
+                    if (clean.isEmpty() || (kid && !KidMode.kidTitleAllowed(clean))) continue;
+                    book.title = clean;
+                    if (kid) book.kidSafe = true;
+                    String id = book.source + "|" + book.id;
+                    if (!unique.containsKey(id)) {
+                        unique.put(id, book);
+                        safe.add(book);
+                    }
                 }
                 if (!safe.isEmpty()) {
                     out.add(new com.shiyin.app.source.JsonSource.HomeSection(keyword, safe));
@@ -748,6 +793,8 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 // 单个关键词失败不影响其它板块。
             }
         }
+        if (!unique.isEmpty()) out.add(0, new com.shiyin.app.source.JsonSource.HomeSection(
+                kid ? "儿童精选" : "经典精选", new ArrayList<>(unique.values())));
         return out;
     }
 
@@ -755,7 +802,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         body.removeAllViews();
         body.addView(buildHomeHeader());
         if (noSources) {
-            body.addView(Widgets.empty(this, "还没有内容源\n到「我的 → 内容源」添加在线订阅"));
+            body.addView(Widgets.loading(this, "正在整理综合推荐…"));
             body.addView(retryButton());
         } else if (!sections.isEmpty()) {
             // 1) 分类入口：儿童内容的分类做成两列卡片，像点菜一样点进去。
@@ -787,10 +834,9 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
             }
             body.addView(Ui.spacer(this, 24));
         } else if (!homeLoading) {
-            // 首次打开由 showHome 决定是否发起请求；失败后才显示重试。
             body.addView(Widgets.empty(this, KidMode.enabled()
-                    ? "当前订阅没有提供儿童内容\n可到「我的 → 青少年模式」关闭后查看全部内容"
-                    : "订阅源暂时没有返回内容\n可以试试搜索，或手动重试"));
+                    ? "当前没有可用的儿童精选内容"
+                    : "暂时没有可用的综合推荐"));
             body.addView(retryButton());
         }
     }
@@ -811,16 +857,6 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                     for (Cat child : root.children) out.add(child);
                 }
                 if (out.size() >= 8) return out;
-            }
-        }
-        // 只有洛雪渠道时没有分类树：用儿童关键词当入口卡（id 带 kw: 前缀，点击走搜索）。
-        if (out.isEmpty() && KidMode.enabled()) {
-            for (Source source : Sources.all()) {
-                if (source.id() == null || !source.id().startsWith("lx_")) continue;
-                for (String keyword : LX_HOME_KEYWORDS) {
-                    out.add(new Cat(source.id(), "kw:" + keyword, keyword));
-                }
-                break;
             }
         }
         return out;
@@ -912,9 +948,48 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
      * 首页推荐点进去走搜索，而不是直接进某本书的详情：
      * 推荐来自 lrts，但搜索在全部渠道（含洛雪）里找同名资源，哪个能播听哪个。
      */
+    private static String cleanRecommendationTitle(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim().replaceAll("[【】\\[\\]（）(){}<>《》]", " ");
+        s = s.replaceAll("(?i)(?<![a-z])(?:高清|免费|正版|全集|完结|全本|爆款|精品|有声书|多人有声剧|全网热播|强烈推荐|热播中|畅听|已完结|精选)(?![a-z])", " ");
+        s = s.replaceAll("[丨｜|]+", "｜").replaceAll("\\s+", " ").trim();
+        String[] parts = s.split("\\s*[｜丨|：:]\\s*");
+        String longest = "";
+        String fallback = "";
+        for (String part : parts) {
+            String p = cleanRecommendationPart(part);
+            if (p.isEmpty()) continue;
+            if (fallback.isEmpty()) fallback = p;
+            if (p.length() > longest.length() && p.length() <= 28) longest = p;
+        }
+        return longest.isEmpty() ? fallback : longest;
+    }
+
+    private static String cleanRecommendationPart(String raw) {
+        String s = raw == null ? "" : raw.trim();
+        s = s.replaceAll("(?i)(?<![a-z])(?:高清|免费|正版|全集|完结|全本|爆款|精品|有声书|多人有声剧|有声小说|全网热播|强烈推荐|热播中|畅听|已完结|精选|主播|演播|作者|原著)(?![a-z])", " ");
+        s = s.replaceAll("\\s+", " ")
+                .replaceAll("^[\\s:：,，、·•・-]+|[\\s:：,，、·•・-]+$", "").trim();
+        return s;
+    }
+
+    private static List<Book> cleanAndDedupe(List<Book> books, boolean kid) {
+        LinkedHashMap<String, Book> unique = new LinkedHashMap<>();
+        if (books != null) for (Book b : books) {
+            if (b == null || (kid && !KidMode.allowsBook(b))) continue;
+            String title = cleanRecommendationTitle(b.title);
+            if (title.isEmpty() || (kid && !KidMode.kidTitleAllowed(title))) continue;
+            b.title = title;
+            String key = SearchMatch.norm(title);
+            if (key.isEmpty()) key = b.source + "|" + b.id;
+            if (!unique.containsKey(key)) unique.put(key, b);
+        }
+        return new ArrayList<>(unique.values());
+    }
+
     private void searchForBook(Book book) {
         if (book == null) return;
-        String title = book.title == null ? "" : book.title.trim();
+        String title = cleanRecommendationTitle(book.title);
         if (title.length() == 0) return;
         if (!KidMode.allowsBook(book) && KidMode.enabled()) {
             Ui.toast(this, "青少年模式下不显示这本书");
@@ -1100,7 +1175,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                         keywordBox.removeAllViews();
                         keywordBox.addView(Widgets.sectionHeader(MainActivity.this,
                                 "儿童主题", null, null));
-                        for (final String kw : LX_HOME_KEYWORDS) {
+                        for (final String kw : KID_THEME_KEYWORDS) {
                             keywordBox.addView(keywordRow(kw));
                         }
                         keywordBox.setVisibility(View.VISIBLE);
@@ -1398,6 +1473,13 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showAutoSwitchDialog(); }
                 }));
+        body.addView(Widgets.sectionHeader(this, "离线下载", null, null));
+        String download = Prefs.downloadQuality();
+        body.addView(settingRow("离线下载音质", "auto".equals(download)
+                ? "按音源推荐顺序" : "优先 " + download + " kbps",
+                v -> showDownloadQualityDialog()));
+        body.addView(settingRow("离线容量上限", quotaLabel(Prefs.offlineLimitMb()) + " · 优先存储卡，含自动缓存",
+                v -> showQuotaDialog()));
         body.addView(settingRow("离线缓存", offlineSummary(),
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showOfflineDialog(); }
@@ -2068,6 +2150,39 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                     dialog.dismiss();
                     showMine();
                     Ui.toast(MainActivity.this, "音质偏好已更新，下一集生效");
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private static String quotaLabel(int mb) { return (mb / 1024) + " GB"; }
+
+    private void showQuotaDialog() {
+        int[] limits = {1024, 2048, 5120, 10240, 20480, 51200};
+        String[] labels = new String[limits.length];
+        int selected = -1;
+        for (int i = 0; i < limits.length; i++) {
+            labels[i] = quotaLabel(limits[i]) + (limits[i] == 10240 ? "（默认）" : "");
+            if (limits[i] == Prefs.offlineLimitMb()) selected = i;
+        }
+        new AlertDialog.Builder(this).setTitle("离线容量上限（含自动缓存）")
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    Prefs.setOfflineLimitMb(limits[which]);
+                    dialog.dismiss();
+                    showMine();
+                    Ui.toast(this, "已保存，超出上限时停止下载，不删除已有文件");
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void showDownloadQualityDialog() {
+        String[] modes = {"128", "320", "auto"};
+        String[] labels = {"128 kbps（默认，节省空间）", "320 kbps（优先高音质）", "自动（按音源推荐顺序）"};
+        String current = Prefs.downloadQuality();
+        int selected = "auto".equals(current) ? 2 : "320".equals(current) ? 1 : 0;
+        new AlertDialog.Builder(this).setTitle("离线下载音质")
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    Prefs.setDownloadQuality(modes[which]);
+                    dialog.dismiss();
+                    showMine();
+                    Ui.toast(this, "仅对新手动下载生效，已缓存章节不变");
                 }).setNegativeButton("取消", null).show();
     }
 

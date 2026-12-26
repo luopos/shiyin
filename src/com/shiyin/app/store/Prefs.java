@@ -61,6 +61,27 @@ public final class Prefs {
         sp.edit().putString("quality", q).apply();
     }
 
+    /** 手动下载不跟随网络类型，默认选用节省空间的 128 kbps。 */
+    public static String downloadQuality() {
+        return normalizeDownloadQuality(sp.getString("quality.download", "128"));
+    }
+
+    private static String normalizeDownloadQuality(String q) {
+        return "auto".equals(q) || "320".equals(q) ? q : "128";
+    }
+
+    public static void setDownloadQuality(String q) {
+        sp.edit().putString("quality.download", normalizeDownloadQuality(q)).apply();
+    }
+
+    public static int offlineLimitMb() {
+        return sp.getInt("offline.limitMb", 10 * 1024);
+    }
+
+    public static void setOfflineLimitMb(int mb) {
+        if (mb > 0) sp.edit().putInt("offline.limitMb", mb).apply();
+    }
+
     /** 蜂窝网络偏好音质；仅允许 128/320，默认省流的 128 kbps。 */
     public static String mobileQuality() {
         String q = sp.getString("quality.mobile", "128");
@@ -211,10 +232,54 @@ public final class Prefs {
         return android.util.Base64.encodeToString(Utf8.bytes(source), android.util.Base64.NO_WRAP);
     }
 
+    private static String recommendationKey(String source, String version) {
+        return (version.endsWith("+kid") ? "kid." : "general.") + homeKey(source);
+    }
+
+    /** 首页综合推荐缓存，与播放源 id 解耦，按模式与推荐版本独立保存。 */
+    public static CachedHome recommendation(String key, String version) {
+        try {
+            JSONObject data = new JSONObject(homeSp.getString("feed." + homeKey(key), ""));
+            if (!version.equals(data.optString("version"))) return null;
+            JSONArray stored = data.getJSONArray("sections");
+            List<HomeSection> sections = new ArrayList<>();
+            for (int i = 0; i < stored.length(); i++) {
+                JSONObject section = stored.getJSONObject(i);
+                JSONArray items = section.getJSONArray("books");
+                List<Book> books = new ArrayList<>();
+                for (int j = 0; j < items.length(); j++) {
+                    Book book = chapterPageMeta(items.getJSONObject(j));
+                    if (book != null && book.valid()) books.add(book);
+                }
+                if (!books.isEmpty()) sections.add(new HomeSection(section.optString("label"), books));
+            }
+            return sections.isEmpty() ? null : new CachedHome(sections, data.optLong("savedAt"));
+        } catch (Exception ignored) { return null; }
+    }
+
+    public static void saveRecommendation(String key, String version, List<HomeSection> sections, long now) {
+        try {
+            JSONArray stored = new JSONArray();
+            for (HomeSection section : sections) {
+                JSONArray books = new JSONArray();
+                for (Book book : section.books) if (book != null && book.valid()) books.put(chapterPageMeta(book));
+                if (books.length() > 0) stored.put(new JSONObject().put("label", section.label).put("books", books));
+            }
+            if (stored.length() > 0) homeSp.edit().putString("feed." + homeKey(key),
+                    new JSONObject().put("version", version).put("savedAt", now).put("sections", stored).toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    public static boolean recommendationRefreshDue(String key, String version, long now, long cycle) {
+        CachedHome cached = recommendation(key, version);
+        if (cached != null && cached.savedAt > 0 && now - cached.savedAt < cycle) return false;
+        return true;
+    }
+
     /** 与源配置绑定；过期仍可展示，只有成功的新结果才覆盖旧推荐。 */
     public static CachedHome cachedHome(String source, String version) {
         try {
-            JSONObject data = new JSONObject(homeSp.getString(homeKey(source), ""));
+            JSONObject data = new JSONObject(homeSp.getString(recommendationKey(source, version), ""));
             if (!version.equals(data.optString("version"))) return null;
             List<HomeSection> sections = new ArrayList<>();
             JSONArray stored = data.getJSONArray("sections");
@@ -224,7 +289,7 @@ public final class Prefs {
                 List<Book> books = new ArrayList<>();
                 for (int j = 0; j < items.length(); j++) {
                     Book book = chapterPageMeta(items.getJSONObject(j));
-                    if (book != null && book.valid() && source.equals(book.source)) books.add(book);
+                    if (book != null && book.valid()) books.add(book);
                 }
                 if (!books.isEmpty()) sections.add(new HomeSection(section.optString("label"), books));
             }
@@ -252,7 +317,7 @@ public final class Prefs {
             String value = new JSONObject().put("version", version).put("savedAt", now)
                     .put("sections", stored).toString();
             if (value.length() > 2 * 1024 * 1024) return;
-            homeSp.edit().putString(homeKey(source), value).apply();
+            homeSp.edit().putString(recommendationKey(source, version), value).apply();
         } catch (Exception ignored) {
             // 缓存失败不影响本次成功的加载结果。
         }
@@ -262,12 +327,12 @@ public final class Prefs {
     public static boolean homeRefreshDue(String source, String version, long now, long cycle) {
         CachedHome cached = cachedHome(source, version);
         if (cached != null && cached.savedAt > 0 && now - cached.savedAt < cycle) return false;
-        long attempted = homeSp.getLong("attempt." + homeKey(source) + "." + version, 0);
+        long attempted = homeSp.getLong("attempt." + recommendationKey(source, version) + "." + version, 0);
         return attempted <= 0 || now - attempted >= cycle;
     }
 
     public static void markHomeAttempt(String source, String version, long now) {
-        homeSp.edit().putLong("attempt." + homeKey(source) + "." + version, now).apply();
+        homeSp.edit().putLong("attempt." + recommendationKey(source, version) + "." + version, now).apply();
     }
 
     /** 手动刷新订阅后让首页下次静默更新；保留已有内容供即时显示。 */

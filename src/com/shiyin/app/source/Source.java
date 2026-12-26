@@ -196,6 +196,11 @@ public abstract class Source {
     /** 章节 → 真实音频地址。 */
     public abstract String audio(Chapter chapter) throws Exception;
 
+    /** 单一音质的源仍使用原始地址。 */
+    public String downloadAudio(Chapter chapter, String quality) throws Exception {
+        return audio(chapter);
+    }
+
     /* ---------------- 返回容器 ---------------- */
 
     public static class Page {

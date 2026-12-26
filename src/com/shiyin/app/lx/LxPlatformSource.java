@@ -141,6 +141,10 @@ final class LxPlatformSource extends Source {
         return LxPluginManager.playRace(platform, musicInfo(chapter));
     }
 
+    @Override public String downloadAudio(Chapter chapter, String quality) throws Exception {
+        return LxPluginManager.playRace(platform, musicInfo(chapter), quality);
+    }
+
     static String musicInfo(Chapter chapter) throws Exception {
         String info = chapter == null ? "" : chapter.url;
         if (info == null || !info.trim().startsWith("{")) {

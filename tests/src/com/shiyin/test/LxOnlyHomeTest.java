@@ -27,7 +27,7 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 /**
- * 只装洛雪渠道（没有分类树）时，首页也要能出内容，且只给儿童向板块。
+ * 洛雪只负责内容搜索；普通与青少年首页均独立于已安装音源存在，洛雪不参与造榜。
  *
  * <p>fake 渠道 id 刻意带 {@code _test} 后缀，避免在真实渠道上留下首页缓存。
  */
@@ -89,22 +89,30 @@ public final class LxOnlyHomeTest extends Instrumentation {
         return null;
     }
 
-    /** 模拟一个洛雪渠道：没有分类，只有搜索。 */
-    private static Source fakeLx(String id, String name) {
-        return new Source() {
-            @Override public String id() { return id; }
-            @Override public String name() { return name; }
-            @Override public boolean hasCats() { return false; }
-            @Override public List<Book> search(String keyword, int page) {
-                List<Book> out = new ArrayList<>();
-                out.add(new Book(id, id + "-" + keyword + "-" + page, "LX兜底" + keyword));
-                out.add(new Book(id, id + "-adult", "霸道总裁的秘密"));
-                return out;
-            }
-            @Override public String audio(Chapter chapter) {
-                return "http://127.0.0.1/fake.mp3";
-            }
-        };
+    /** 模拟一个洛雪渠道：没有分类，只有搜索；计数器用来验证首页造榜没有调用它。 */
+    private static final class FakeLx extends Source {
+        final String id;
+        final String name;
+        int searchCalls = 0;
+
+        FakeLx(String id, String name) {
+            this.id = id;
+            this.name = name;
+        }
+
+        @Override public String id() { return id; }
+        @Override public String name() { return name; }
+        @Override public boolean hasCats() { return false; }
+        @Override public List<Book> search(String keyword, int page) {
+            searchCalls++;
+            List<Book> out = new ArrayList<>();
+            out.add(new Book(id, id + "-" + keyword + "-" + page, keyword + "精选 · 免费畅听 · 精品有声书"));
+            out.add(new Book(id, id + "-adult", "霸道总裁的秘密"));
+            return out;
+        }
+        @Override public String audio(Chapter chapter) {
+            return "http://127.0.0.1/fake.mp3";
+        }
     }
 
     /** 模拟懒人听书 lrts：有首页分类第一页推荐，点开应走搜索而不是详情。 */
@@ -146,7 +154,7 @@ public final class LxOnlyHomeTest extends Instrumentation {
     }
 
     private void awaitSections(Activity activity, String... headings) {
-        await("首页出现洛雪关键词板块", () -> onMain(() -> {
+        await("首页出现综合推荐板块", () -> onMain(() -> {
             try {
                 Boolean loading = field(activity, "homeLoading");
                 if (loading != null && loading) return false;
@@ -185,8 +193,9 @@ public final class LxOnlyHomeTest extends Instrumentation {
         Activity activity = null;
         boolean kidTurnedOn = false;
         try {
+            final FakeLx lxFixture = new FakeLx(lxId, "测试洛雪");
             final Map<String, Source> fixture = new LinkedHashMap<>();
-            fixture.put(lxId, fakeLx(lxId, "测试洛雪"));
+            fixture.put(lxId, lxFixture);
             main(() -> {
                 synchronized (Sources.class) {
                     registry.clear();
@@ -194,10 +203,10 @@ public final class LxOnlyHomeTest extends Instrumentation {
                 }
             });
 
-            // 1) 普通模式：只有洛雪渠道时首页有内容。
+            // 1) 普通模式：只有洛雪渠道时首页照样有独立综合推荐，且洛雪不参与造榜。
             Prefs.expireHome();
             activity = startHome();
-            awaitSections(activity, "睡前故事", "儿童故事");
+            awaitSections(activity, "综合精选");
             final Activity opened = activity;
             check(onMain(() -> findText(opened.getWindow().getDecorView(),
                     "订阅源暂时没有返回内容") == null),
@@ -206,12 +215,16 @@ public final class LxOnlyHomeTest extends Instrumentation {
                     "洛雪首页板块标题不带渠道名");
             check(onMain(() -> findText(opened.getWindow().getDecorView(), "霸道总裁") == null),
                     "标题命中黑名单的洛雪搜索结果不上首页");
-            check(onMain(() -> findText(opened.getWindow().getDecorView(), "LX兜底") != null),
-                    "只有洛雪渠道时首页真的展示洛雪关键词板块");
+            check(onMain(() -> findText(opened.getWindow().getDecorView(), "三国演义") != null),
+                    "只有洛雪内容入口时首页仍展示独立综合推荐");
+            check(lxFixture.searchCalls == 0,
+                    "首页综合推荐不向洛雪发搜索请求（洛雪只作内容入口）");
+            check(onMain(() -> findText(opened.getWindow().getDecorView(), "有声书") == null),
+                    "标题净化删除营销关键词");
 
-            // 2) 有 lrts 时：首页推荐直接用 lrts，点书卡进搜索（跨源找同一本书）。
+            // 2) 有 lrts 时：综合推荐汇聚 lrts 内容，点书卡进搜索（跨源找同一本书）。
             final Map<String, Source> mixed = new LinkedHashMap<>();
-            mixed.put(lxId, fixture.get(lxId));
+            mixed.put(lxId, lxFixture);
             mixed.put("lrts", fakeLrts());
             main(() -> {
                 synchronized (Sources.class) {
@@ -226,7 +239,11 @@ public final class LxOnlyHomeTest extends Instrumentation {
             awaitSections(activity, "LRST招牌推荐");
             final Activity mixedOpened = activity;
             check(onMain(() -> findText(mixedOpened.getWindow().getDecorView(), "LX兜底") == null),
-                    "首页有 lrts 时优先展示 lrts 推荐，不混入洛雪兜底板块");
+                    "首页有 lrts 时不混入洛雪兜底板块");
+            check(onMain(() -> findText(mixedOpened.getWindow().getDecorView(), "第二本推荐") != null),
+                    "首页多源汇聚订阅源的书目");
+            check(lxFixture.searchCalls == 0,
+                    "多源综合推荐也不会向洛雪发搜索请求");
             final View targetView = onMainView(activity, "LRST招牌推荐");
             final Instrumentation.ActivityMonitor monitor =
                     addMonitor(com.shiyin.app.ui.SearchActivity.class.getName(), null, false);
@@ -244,7 +261,7 @@ public final class LxOnlyHomeTest extends Instrumentation {
                 main(() -> toClose.finish());
             }
 
-            // 3) 青少年模式：洛雪儿童关键词板块仍显示，且打开时不会被拦截。
+            // 3) 青少年模式：独立的儿童综合推荐，只用儿童书单，不向洛雪借内容。
             final Activity second = activity;
             main(() -> second.finish());
             KidMode.setPassword("1234");
@@ -252,11 +269,18 @@ public final class LxOnlyHomeTest extends Instrumentation {
             kidTurnedOn = true;
             Prefs.expireHome();
             activity = startHome();
-            awaitSections(activity, "睡前故事", "儿童故事");
+            awaitSections(activity, "儿童综合精选");
+            final Activity kidOpened = activity;
             check(KidMode.enabled(), "青少年模式已开启（随后关闭）");
+            check(onMain(() -> findText(kidOpened.getWindow().getDecorView(), "安徒生童话") != null),
+                    "青少年模式有独立的儿童综合推荐");
+            check(onMain(() -> findText(kidOpened.getWindow().getDecorView(), "三国演义") == null),
+                    "青少年模式不混入普通内容书单");
+            check(lxFixture.searchCalls == 0,
+                    "青少年模式首页也不向洛雪发搜索请求");
             Book marked = new Book(lxId, "x", "睡前故事精选");
             marked.kidSafe = true;
-            check(KidMode.allowsBook(marked), "洛雪首页的儿童关键词书在青少年模式下可打开");
+            check(KidMode.allowsBook(marked), "洛雪内容入口的儿童关键词书在青少年模式下可打开");
             check(!KidMode.allowsBook(new Book(lxId, "y", "睡前故事精选")),
                     "没带 kidSafe 的洛雪书在青少年模式下仍被拦截");
         } finally {
