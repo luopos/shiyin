@@ -206,7 +206,7 @@ public final class LxOnlyHomeTest extends Instrumentation {
             // 1) 普通模式：只有洛雪渠道时首页照样有独立综合推荐，且洛雪不参与造榜。
             Prefs.expireHome();
             activity = startHome();
-            awaitSections(activity, "综合精选");
+            awaitSections(activity, "经典名著");
             final Activity opened = activity;
             check(onMain(() -> findText(opened.getWindow().getDecorView(),
                     "订阅源暂时没有返回内容") == null),
@@ -217,10 +217,22 @@ public final class LxOnlyHomeTest extends Instrumentation {
                     "标题命中黑名单的洛雪搜索结果不上首页");
             check(onMain(() -> findText(opened.getWindow().getDecorView(), "三国演义") != null),
                     "只有洛雪内容入口时首页仍展示独立综合推荐");
+            check(onMain(() -> !hasHorizontalScroll(opened.getWindow().getDecorView())),
+                    "首页综合推荐改为竖版书单，不再横向一排卡片");
             check(lxFixture.searchCalls == 0,
                     "首页综合推荐不向洛雪发搜索请求（洛雪只作内容入口）");
             check(onMain(() -> findText(opened.getWindow().getDecorView(), "有声书") == null),
                     "标题净化删除营销关键词");
+
+            // 1b) 分类页：只有洛雪内容入口时给主题搜索入口，不出现内部渠道名。
+            selectMainTab(opened, 1);
+            await("分类页出现主题入口", () -> onMain(() ->
+                    findText(opened.getWindow().getDecorView(), "热门主题") != null));
+            check(onMain(() -> findText(opened.getWindow().getDecorView(), "落雪渠道") == null),
+                    "分类页空态不再点名内部渠道");
+            check(onMain(() -> findText(opened.getWindow().getDecorView(), "经典名著") != null),
+                    "分类页给出主题搜索入口");
+            selectMainTab(opened, 0);
 
             // 2) 有 lrts 时：综合推荐汇聚 lrts 内容，点书卡进搜索（跨源找同一本书）。
             final Map<String, Source> mixed = new LinkedHashMap<>();
@@ -269,7 +281,7 @@ public final class LxOnlyHomeTest extends Instrumentation {
             kidTurnedOn = true;
             Prefs.expireHome();
             activity = startHome();
-            awaitSections(activity, "儿童综合精选");
+            awaitSections(activity, "童话寓言");
             final Activity kidOpened = activity;
             check(KidMode.enabled(), "青少年模式已开启（随后关闭）");
             check(onMain(() -> findText(kidOpened.getWindow().getDecorView(), "安徒生童话") != null),
@@ -298,6 +310,29 @@ public final class LxOnlyHomeTest extends Instrumentation {
                 }
             });
         }
+    }
+
+    private void selectMainTab(Activity activity, int tab) {
+        main(() -> {
+            try {
+                Field field = com.shiyin.app.MainActivity.class.getDeclaredField("tabs");
+                field.setAccessible(true);
+                TextView[] tabs = (TextView[]) field.get(activity);
+                ((View) tabs[tab].getParent()).performClick();
+            } catch (Exception e) { throw new AssertionError(e); }
+        });
+    }
+
+    private static boolean hasHorizontalScroll(View root) {
+        if (root == null || root.getVisibility() != View.VISIBLE) return false;
+        if (root instanceof android.widget.HorizontalScrollView) return true;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (hasHorizontalScroll(group.getChildAt(i))) return true;
+            }
+        }
+        return false;
     }
 
     private View onMainView(final Activity activity, final String text) {

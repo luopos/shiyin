@@ -236,6 +236,11 @@ public final class Widgets {
     }
 
     public static View bookRow(Context c, Book b, View.OnClickListener onClick) {
+        return bookRow(c, b, onClick, true);
+    }
+
+    /** showSource=false 用于首页综合推荐：不暴露「源1/源2」这类内部来源编号。 */
+    public static View bookRow(Context c, Book b, View.OnClickListener onClick, boolean showSource) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -276,7 +281,7 @@ public final class Widgets {
             col.addView(s);
         }
 
-        String line3 = join(b.status, srcName(b.source));
+        String line3 = join(b.status, showSource ? srcName(b.source) : "");
         if (com.shiyin.app.store.Prefs.offlineBook(b.source, b.id) != null) {
             line3 = line3.length() == 0 ? "已离线" : line3 + " · 已离线";
         }
