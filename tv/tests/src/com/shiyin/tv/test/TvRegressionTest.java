@@ -317,6 +317,15 @@ public final class TvRegressionTest extends Instrumentation {
                 }
             });
             check(true, "home renders dynamic platform recommendations");
+            // 断网/动态失败时的兜底快照也必须带真实封面，且与手机版同源。
+            boolean fallbackCover = true;
+            for (com.shiyin.app.source.Recommendations.Section sec :
+                    com.shiyin.app.source.Recommendations.curatedHome(false)) {
+                for (com.shiyin.app.model.Book book : sec.books) {
+                    if (book.cover == null || !book.cover.startsWith("https://")) fallbackCover = false;
+                }
+            }
+            check(fallbackCover, "offline fallback snapshot carries real covers on TV");
             check(onMain(new Condition() {
                 @Override
                 public boolean ok() {

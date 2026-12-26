@@ -16,21 +16,46 @@ public final class Recommendations {
     private static final String PLATFORM_LRTS = "lrts";
     private static final String PLATFORM_TINGYOU = "tingyou";
     private static final String API = "https://stock99.kdns.fr/shiyin/api/";
-    private static final int REQUEST_TIMEOUT_MS = 11000;
-    private static final long FEED_BUDGET_MS = 12500L;
+    private static final int REQUEST_TIMEOUT_MS = 15000;
+    private static final long FEED_BUDGET_MS = 18000L;
     public interface PlatformClient { JSONObject get(String path, int timeoutMs) throws Exception; }
     private static volatile PlatformClient platformClient;
     public static void setPlatformClientForTests(PlatformClient client) { platformClient = client; }
-    /** 内置综合书单按分类分组，竖版展示；不依赖任何订阅源的标题质量。 */
-    private static final String[][] GENERAL_FEED = {
-            {"经典名著", "三国演义", "西游记", "红楼梦", "水浒传", "茶馆", "骆驼祥子", "围城", "朝花夕拾"},
-            {"悬疑推理", "福尔摩斯探案集", "盗墓笔记", "鬼吹灯", "无人生还", "东方快车谋杀案"},
-            {"历史人文", "史记", "资治通鉴", "明朝那些事儿", "上下五千年", "曾国藩"},
-    };
-    private static final String[][] KID_FEED = {
-            {"童话寓言", "安徒生童话", "格林童话", "伊索寓言", "小王子", "一千零一夜"},
-            {"科普启蒙", "十万个为什么", "小蝌蚪找妈妈", "中国神话故事", "成语故事", "恐龙百科"},
-    };
+    /** 断网/动态失败时的内置快照（与平台同源，含真实封面），手机与 TV 完全一致。 */
+private static final String[][] GENERAL_SNAPSHOT = {
+  {"推荐精选","鬼吹灯|牛大宝领衔演播|精品多人剧|1-8部全集|东北风格演播","本物天下霸唱","https://file.tingyou8.vip/pic/25edb64b896d4beda0698416056cc5dd.jpg","tingyou","6602402979"},
+  {"推荐精选","谁让他修仙的丨爆笑修仙&穿越反套路仙侠丨安燃旁白","最白的乌鸦","https://file.tingyou8.vip/pic/cb1c0a28155541669e696bb64dc4f053.jpg","tingyou","6136268023"},
+  {"推荐精选","灵境行者丨头陀渊出品丨腾讯动漫原著丨都市异能精品","买报小郎君","https://file.tingyou8.vip/pic/1421f517303a4894af70805e35e85a29.jpg","tingyou","8513553762"},
+  {"推荐精选","屌丝道士|牛大宝|悬疑灵异|搞笑东北话","小飞鹅","https://file.tingyou8.vip/pic/4df37067d1d94062a8b0303bbd3cdedc.jpg","tingyou","1488747148"},
+  {"推荐精选","我在西游当群演丨爆笑西游丨全程高能丨牛大宝领衔丨多人有声剧","一梦黄梁","https://file.tingyou8.vip/pic/e9450996919d43ed82470838a118770b.jpg","tingyou","3867537184"},
+  {"推荐精选","圣殊 | 轻松搞笑丨热血玄幻丨历史权谋丨大斌演播","知白","https://file.tingyou8.vip/pic/4fd2d29a8a8f46d6b7ecea5faa65782b.jpg","tingyou","4278914731"},
+  {"听友推荐","大唐明月|《风起霓裳》原著","夙染白","https://bookpic.lrts.me/Vd48tJ5td3bc0O757p3YjbaBKenCdbP8-1-30011.png","lrts","30011"},
+  {"听友推荐","鬼医郡王妃","L朵朵","https://bookpic.lrts.me/mPRdN6Ojp2lA4bAJBuDWeqzctLUwJXXe-1-41096.png","lrts","41096"},
+  {"听友推荐","万道龙皇|暴爽玄幻","杨土豆_","https://bookpic.lrts.me/FbnFF2QNy8RIh4TjUQDwYpe47XA42ElF-1-85343766.png","lrts","85343766"},
+  {"听友推荐","水乡人家|哑女穿越到农家","肖枫月Yue","https://bookpic.lrts.me/zdjUcboPyrjA1otcwtnYNfhUiYqNYWIZ-1-35123.png","lrts","35123"},
+  {"听友推荐","史上最强赘婿|双播","时光流声工作室","https://bookpic.lrts.me/FSLaaQEh8llLSDJtpNTEG5LKl8z7AANV-1-47001.png","lrts","47001"},
+  {"听友推荐","鬼帝宠妻：毒医逆天妃","爱吃鱼的猫","https://bookpic.lrts.me/zPTaso3M91BsAyemx7RVgGH7FSJn8Lwj-1-44917.png","lrts","44917"},
+  {"悬疑爱情","罪无可赦|多人有声剧|刑侦破案","北冥有声","https://bookpic.lrts.me/xm0g6IOkdkvJHi7TEqj7CmJx6rdddRB6-1-41264.png","lrts","41264"},
+  {"悬疑爱情","804特别调查组|多人剧","刘光溢彩有声工作室","https://bookpic.lrts.me/aybjmn39oeo8owlfjkrzm8p328hrtet0.png","lrts","40452"},
+  {"悬疑爱情","731谜咒","红鸟","https://bookpic.lrts.me/1c4c1ca5b89e44cd8cf031e1e8555f10.png","lrts","34341"},
+  {"悬疑爱情","诡案风云","灿林有声","https://bookpic.lrts.me/Os7JM3vRnetq6q14tdekVJNCSae1ENnm-1-39453.png","lrts","39453"},
+  {"悬疑爱情","花的解剖学","羽小白","https://bookpic.lrts.me/d16c8e831cfe47769eca977e610d14bc.jpg","lrts","30370"},
+  {"悬疑爱情","包公奇案|清廉刚正|铁面无私|拯民水火|猛将辅业","尘埃","https://bookpic.lrts.me/Ju5yOT4Uq2YzDmjGla1nilx9wvOJukpr-1-27246.png","lrts","27246"},
+};
+private static final String[][] KID_SNAPSHOT = {
+  {"童话寓言","爆笑米小圈","北猫","https://file.tingyou8.vip/pic/8D14F8DDAAC6658.jpg","tingyou","3071503616"},
+  {"童话寓言","大侦探福尔摩斯","佚名","https://file.tingyou8.vip/pic/B3ED0FA63C05942.jpg","tingyou","4939351879"},
+  {"童话寓言","米小圈上学记合集","陈希","https://file.tingyou8.vip/pic/HBSLQHQLL43312.jpg","tingyou","4531310706"},
+  {"童话寓言","凯叔_三国演义","罗贯中","https://file.tingyou8.vip/pic/54CFD85A1484330.jpg","tingyou","9063667009"},
+  {"童话寓言","植物大战僵尸之星际大冒险","植物大战僵尸","https://file.tingyou8.vip/pic/66EE4BD4109CCD5.jpg","tingyou","6585398230"},
+  {"童话寓言","父与子｜流行了80年感动了全世界","佚名","https://file.tingyou8.vip/pic/6c5d18e1649f4843ac374dbd8325fe2e.jpg","tingyou","1008473666"},
+  {"童话寓言","芽芽爆笑星球|幽默笑话故事","芽芽故事团队","https://bookpic.lrts.me/KLNzTYr0vmvzBpWUI2kf9Z78RkvnCXIi-1-46985256.png","lrts","46985256"},
+  {"童话寓言","屁屁大侦探第7季|小不点局长大对决|侦探冒险|晚安爸爸讲故事","佚名","https://bookpic.lrts.me/GWp0ABrYhi5GnmxKFQbpr4jiCMZDyO1h-1-21448284.png","lrts","21448284"},
+  {"童话寓言","新一千零一夜|枕边书必备","芽芽故事团队","https://bookpic.lrts.me/mcR0gwijC0o0XxNPCHRIyYMZrDaG3EGJ-1-66137058.png","lrts","66137058"},
+  {"童话寓言","父与子|新编幽默爆笑情景剧","卜劳恩","https://bookpic.lrts.me/b195ab996e414efa94f80e2550ba9581.png","lrts","32554790"},
+  {"童话寓言","幼小必背古诗140首|国学经典|诗词|幼儿启蒙古诗|唐诗","佚名","https://bookpic.lrts.me/ZpCK0vvlVeH45ZB0kF4dtulgsQmHuIsb-1-20724088.png","lrts","20724088"},
+};
+
     public static final class Section {
         public String label = "";
         public List<Book> books = new ArrayList<>();
@@ -40,7 +65,7 @@ public final class Recommendations {
     }
 
     private static String version(boolean kid) {
-        return kid ? "kid-v5" : "general-v5";
+        return kid ? "kid-v6" : "general-v6";
     }
 
     public static String aggregateHomeKey() {
@@ -48,7 +73,7 @@ public final class Recommendations {
     }
 
     private static String cacheKey(boolean kid) {
-        return kid ? "recommendation.kid.v5" : "recommendation.general.v5";
+        return kid ? "recommendation.kid.v6" : "recommendation.general.v6";
     }
 
     public static List<Section> cachedHome() {
@@ -185,9 +210,17 @@ public final class Recommendations {
     private static JSONObject getPlatformJson(String path) throws Exception {
         PlatformClient injected = platformClient;
         if (injected != null) return injected.get(path, REQUEST_TIMEOUT_MS);
-        Http.Resp response = Http.once(API + path, null, Http.UA, REQUEST_TIMEOUT_MS);
-        if (!response.ok()) throw new java.io.IOException("HTTP " + response.code + " " + path);
-        return new JSONObject(response.text);
+        java.io.IOException last = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                Http.Resp response = Http.once(API + path, null, Http.UA, REQUEST_TIMEOUT_MS);
+                if (!response.ok()) throw new java.io.IOException("HTTP " + response.code + " " + path);
+                return new JSONObject(response.text);
+            } catch (java.io.IOException e) {
+                last = e;
+            }
+        }
+        throw last;
     }
 
     private static List<Book> platformBooks(JSONArray items, String source) {
@@ -242,18 +275,23 @@ public final class Recommendations {
 
     /** 内置综合书单按分类分组，独立于任何已安装音源。 */
     private static List<JsonSource.HomeSection> curatedSections(boolean kid) {
-        String[][] feed = kid ? KID_FEED : GENERAL_FEED;
-        List<JsonSource.HomeSection> out = new ArrayList<>();
-        for (String[] group : feed) {
-            List<Book> books = new ArrayList<>();
-            for (int i = 1; i < group.length; i++) {
-                String title = group[i];
-                Book b = new Book(FEED_SOURCE, FEED_SOURCE + "-" + SearchMatch.norm(title), title);
-                if (kid) b.kidSafe = true;
-                books.add(b);
-            }
-            out.add(new JsonSource.HomeSection(group[0], books));
+        String[][] rows = kid ? KID_SNAPSHOT : GENERAL_SNAPSHOT;
+        java.util.LinkedHashMap<String, List<Book>> grouped = new java.util.LinkedHashMap<>();
+        for (String[] row : rows) {
+            String label = cleanCategoryLabel(row[0]);
+            String title = cleanRecommendationTitle(row[1]);
+            if (title.isEmpty() || (kid && !KidMode.kidTitleAllowed(title))) continue;
+            Book b = new Book(row[4], row[5], title);
+            b.author = row[2];
+            b.cover = row[3];
+            if (kid) b.kidSafe = true;
+            List<Book> bucket = grouped.get(label);
+            if (bucket == null) { bucket = new ArrayList<>(); grouped.put(label, bucket); }
+            bucket.add(b);
         }
+        List<JsonSource.HomeSection> out = new ArrayList<>();
+        for (java.util.Map.Entry<String, List<Book>> e : grouped.entrySet())
+            out.add(new JsonSource.HomeSection(e.getKey(), e.getValue()));
         return out;
     }
 

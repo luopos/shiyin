@@ -35,7 +35,7 @@ import java.util.concurrent.Callable;
  * 遥控器方向键在键盘上移动、OK 输入一个字符；平板上也能直接手指点。
  * 同时保留 {@link EditText}，接得上外接键盘或系统输入法的场景也能用。
  *
- * <p>青少年模式下搜索结果逐本过 {@link KidMode#filterSearchResults(List)}，
+ * <p>搜索结果按书名匹配并按源优先级排序，青少年模式不额外限制搜索范围。
  * 只显示白名单内的书，并给出明确提示。
  */
 public class TvSearchActivity extends Activity {
@@ -372,12 +372,9 @@ public class TvSearchActivity extends Activity {
         activeKeyword = kw;
         searchPage = requestedPage;
 
-        final boolean kid = KidMode.enabled();
-        List<Source> pool = new ArrayList<Source>();
-        for (Source s : Sources.searchable()) {
-            // 青少年模式只保留有儿童分类的源
-            if (!kid || !KidMode.allowedLeafIds(s.id()).isEmpty()) pool.add(s);
-        }
+        final boolean kid = false; // 青少年模式不限制搜索
+        // 所有可搜索源统一进入搜索池，青少年模式不再限制搜索范围。
+        List<Source> pool = Sources.searchable();
         if (pool.isEmpty()) {
             searching = false;
             statusView.setText(kid
@@ -560,14 +557,14 @@ public class TvSearchActivity extends Activity {
 
     /** 统一视图：青少年过滤 + 只按书名匹配 + 源优先级（订阅源优先）。 */
     private List<Book> viewOf(List<Book> merged) {
-        List<Book> filtered = KidMode.filterSearchResults(new ArrayList<>(merged));
-        filtered = com.shiyin.app.source.SearchMatch.filterTitle(activeKeyword, filtered);
+        List<Book> filtered = com.shiyin.app.source.SearchMatch.filterTitle(
+                activeKeyword, new ArrayList<>(merged));
         return com.shiyin.app.source.SearchMatch.sortBySourceOrder(filtered, activeSourceOrder);
     }
 
     private void flush(String kw, List<Book> merged, int done, int total) {
         if (isFinishing()) return;
-        boolean kid = KidMode.enabled();
+        boolean kid = false; // 青少年模式不限制搜索
         List<Book> view = viewOf(merged);
 
         if (done < total) {

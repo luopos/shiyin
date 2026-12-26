@@ -64,13 +64,8 @@ public class SearchActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // 青少年模式优先列有白名单分类的源；洛雪渠道没有分类树，但支持按儿童关键词检索，也放进来。
-        for (Source source : Sources.searchable()) {
-            boolean lx = source.id() != null && source.id().startsWith("lx_");
-            if (!KidMode.enabled() || !KidMode.allowedLeafIds(source.id()).isEmpty() || lx) {
-                pool.add(source);
-            }
-        }
+        // 所有可搜索源统一进入搜索池，青少年模式不再限制搜索范围。
+        pool.addAll(Sources.searchable());
         setContentView(build());
         showHistory();
 
@@ -389,7 +384,7 @@ public class SearchActivity extends Activity {
             Source one = Sources.byId(selected);
             if (one != null) targets.add(one);
         }
-        final boolean kid = KidMode.enabled();
+        final boolean kid = false; // 青少年模式不限制搜索
         if (targets.isEmpty()) {
             status.setText(kid
                     ? "青少年模式下没有可搜索的儿童分类\n去「我的 → 内容源」换一个带儿童分类的订阅"
@@ -561,8 +556,8 @@ public class SearchActivity extends Activity {
 
     /** 统一视图：青少年过滤 + 只按书名匹配 + 源优先级（源1/源2/源3 在前）。 */
     private List<Book> viewOf(List<Book> merged) {
-        List<Book> filtered = KidMode.filterSearchResults(new ArrayList<>(merged));
-        filtered = com.shiyin.app.source.SearchMatch.filterTitle(activeKeyword, filtered);
+        List<Book> filtered = com.shiyin.app.source.SearchMatch.filterTitle(
+                activeKeyword, new ArrayList<>(merged));
         return com.shiyin.app.source.SearchMatch.sortBySourceOrder(filtered, activeSourceOrder);
     }
 
@@ -595,7 +590,7 @@ public class SearchActivity extends Activity {
             nextPage.setText("第 " + searchPage + " 页 · 显示 " + view.size() + " 条　点击加载下一页");
         }
         adapter.setGrouped(view, sourceNames());
-        boolean kid = KidMode.enabled();
+        boolean kid = false; // 青少年模式不限制搜索
         if (done < total) {
             pushProgress(done, total, 0, 0, view.size() + " 本");
             status.setText("正在搜「" + kw + "」… " + done + "/" + total

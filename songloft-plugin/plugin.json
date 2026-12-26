@@ -1,6 +1,6 @@
 {
   "name": "听书音源",
-  "version": "2026.12.26.1",
+  "version": "2026.12.27.1",
   "description": "接入听书订阅源，支持搜索/导入/小爱语音点播与网页播放器；搜索支持订阅下发本地规则（HTML/JSON 多规则降级）",
   "author": "seagull",
   "homepage": "",

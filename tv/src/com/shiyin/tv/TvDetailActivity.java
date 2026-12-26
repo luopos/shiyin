@@ -150,12 +150,6 @@ public class TvDetailActivity extends Activity {
             // 初始化失败留给加载阶段报错。
         }
         readExtras();
-        // 青少年模式兜底：必须在渲染和任何网络请求之前挡掉，避免内容闪现。
-        if (KidMode.enabled() && !KidMode.allowsBook(book)) {
-            Ui.toast(this, "青少年模式下不可用");
-            finish();
-            return;
-        }
         setContentView(build());
         int startPage = savedInstanceState == null
                 ? -1 : savedInstanceState.getInt("startPage", -1);

@@ -314,6 +314,32 @@ public final class LxOnlyHomeTest extends Instrumentation {
             check(KidMode.allowsBook(marked), "洛雪内容入口的儿童关键词书在青少年模式下可打开");
             check(!KidMode.allowsBook(new Book(lxId, "y", "睡前故事精选")),
                     "没带 kidSafe 的洛雪书在青少年模式下仍被拦截");
+
+            // 青少年模式移除搜索限制：搜索池包含非白名单源，结果不再按青少年白名单过滤。
+            final Activity searchAct = startActivitySync(new Intent(getTargetContext(),
+                    com.shiyin.app.ui.SearchActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            try {
+                @SuppressWarnings("unchecked")
+                List<Source> pool = field(searchAct, "pool");
+                boolean hasLx = false, hasLrts = false;
+                for (Source src : pool) {
+                    if (lxId.equals(src.id())) hasLx = true;
+                    if ("lrts".equals(src.id())) hasLrts = true;
+                }
+                check(hasLx && hasLrts, "青少年模式搜索池包含全部可搜索源，不再按白名单裁剪");
+                java.lang.reflect.Method viewOf = searchAct.getClass()
+                        .getDeclaredMethod("viewOf", List.class);
+                viewOf.setAccessible(true);
+                List<Book> searchSample = new ArrayList<>();
+                searchSample.add(new Book("kuwo", "k1", "都市言情：总裁的替身"));
+                searchSample.add(new Book("lrts", "k2", "安徒生童话"));
+                @SuppressWarnings("unchecked")
+                List<Book> kept = (List<Book>) viewOf.invoke(searchAct, searchSample);
+                check(kept.size() == 2, "青少年模式搜索结果不再过滤非白名单源和标题");
+            } finally {
+                main(() -> searchAct.finish());
+            }
         } finally {
             com.shiyin.app.source.Recommendations.setPlatformClientForTests(null);
             // 清理回归注入的无封面假书目，避免污染真实首页缓存。
