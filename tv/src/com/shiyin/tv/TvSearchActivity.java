@@ -64,6 +64,12 @@ public class TvSearchActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(build());
+        String keyword = getIntent().getStringExtra("keyword");
+        if (keyword != null && !keyword.trim().isEmpty()) {
+            query.append(keyword.trim());
+            renderInput();
+            doSearch();
+        }
         focusFirst();
     }
 
@@ -76,7 +82,7 @@ public class TvSearchActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(portrait ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         root.setBackgroundColor(Ui.BG);
-        root.setPadding(Ui.dp(this, 24), Ui.dp(this, 18), Ui.dp(this, 24), Ui.dp(this, 18));
+        root.setPadding(Ui.dp(this, 24), Ui.dp(this, 14), Ui.dp(this, 24), Ui.dp(this, 14));
         root.setFitsSystemWindows(true);
 
         LinearLayout left = new LinearLayout(this);
@@ -91,13 +97,13 @@ public class TvSearchActivity extends Activity {
 
         // 输入框：既显示已输入的词，也让外接键盘/输入法能直接打字
         inputView = TvWidgets.text(this, "", 22f, Ui.TEXT);
-        inputView.setMinHeight(Ui.dp(this, 52));
+        inputView.setMinHeight(Ui.dp(this, 46));
         inputView.setGravity(Gravity.CENTER_VERTICAL);
-        inputView.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 6));
+        inputView.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 4));
         inputView.setBackground(Ui.roundStroke(Ui.BG2, 0xFF2A3242, 12, 1, this));
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ilp.topMargin = Ui.dp(this, 14);
+        ilp.topMargin = Ui.dp(this, 10);
         inputView.setLayoutParams(ilp);
         inputView.setFocusable(true);
         inputView.setClickable(true);
@@ -118,7 +124,7 @@ public class TvSearchActivity extends Activity {
 
         // 透明 EditText 承接系统输入法/实体键盘，不参与视觉
         hiddenInput = new EditText(this);
-        hiddenInput.setLayoutParams(new LinearLayout.LayoutParams(2, 2));
+        hiddenInput.setLayoutParams(new LinearLayout.LayoutParams(1, 1));
         hiddenInput.setAlpha(0f);
         // 关键：让系统输入法能把中文写进来（平板的拼音键盘、外接键盘都走这里）
         hiddenInput.addTextChangedListener(new android.text.TextWatcher() {
@@ -161,16 +167,16 @@ public class TvSearchActivity extends Activity {
         left.addView(hiddenInput);
 
         statusView = TvWidgets.text(this, "", 14f, Ui.DIM2);
-        statusView.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10));
+        statusView.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
         statusView.setLineSpacing(Ui.dp(this, 3), 1f);
         left.addView(statusView);
 
-        left.addView(TvWidgets.button(this, "搜索", true, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                doSearch();
-            }
-        }));
+            left.addView(TvWidgets.button(this, "搜索", true, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    doSearch();
+                }
+            }));
 
         if (portrait) {
             root.addView(left);
@@ -188,13 +194,23 @@ public class TvSearchActivity extends Activity {
             resultsScroll.addView(resultsBody);
             root.addView(resultsScroll);
         } else {
-            root.addView(left);
+            // 横屏：左栏放输入区+屏幕键盘（给足按键宽度），右栏留给结果列表。
             View keyboard = buildKeyboard();
-            LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            klp.leftMargin = Ui.dp(this, 20);
+            LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            klp.topMargin = Ui.dp(this, 10);
             keyboard.setLayoutParams(klp);
-            root.addView(keyboard);
+            left.addView(keyboard);
+
+            ScrollView leftScroll = new ScrollView(this);
+            leftScroll.setVerticalScrollBarEnabled(false);
+            leftScroll.setHorizontalScrollBarEnabled(false);
+            leftScroll.setFillViewport(true);
+            leftScroll.addView(left, new ScrollView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            leftScroll.setLayoutParams(new LinearLayout.LayoutParams(
+                    Ui.dp(this, 460), ViewGroup.LayoutParams.MATCH_PARENT));
+            root.addView(leftScroll);
 
             resultsScroll = new ScrollView(this);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0,
@@ -220,8 +236,8 @@ public class TvSearchActivity extends Activity {
         LinearLayout last = new LinearLayout(this);
         last.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 62));
-        llp.topMargin = Ui.dp(this, 6);
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40));
+        llp.topMargin = Ui.dp(this, 3);
         last.setLayoutParams(llp);
         last.addView(keyButton("空格", 2f, new View.OnClickListener() {
             @Override
@@ -250,8 +266,8 @@ public class TvSearchActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 62));
-        rlp.topMargin = Ui.dp(this, 6);
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40));
+        rlp.topMargin = Ui.dp(this, 3);
         row.setLayoutParams(rlp);
         for (int i = 0; i < keys.length(); i++) {
             final char ch = keys.charAt(i);

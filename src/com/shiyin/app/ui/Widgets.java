@@ -61,7 +61,7 @@ public final class Widgets {
         iv.radius(14);
         iv.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, widthDp * 1.34f)));
-        iv.load(b.cover);
+        iv.load(b);
         box.addView(iv);
 
         TextView t = Ui.text(c, b.title, 14f, Ui.TEXT);
@@ -102,7 +102,7 @@ public final class Widgets {
         ImgView iv = new ImgView(c);
         iv.radius(16);
         iv.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 100), Ui.dp(c, 132)));
-        iv.load(b.cover);
+        iv.load(b);
         card.addView(iv);
 
         LinearLayout col = new LinearLayout(c);
@@ -138,7 +138,7 @@ public final class Widgets {
             col.addView(s);
         }
 
-        TextView go = Ui.bold(c, "▶  立即收听", 13.5f, Ui.ON_ACCENT);
+        TextView go = Ui.bold(c, "按书名搜索", 13.5f, Ui.ON_ACCENT);
         go.setGravity(Gravity.CENTER);
         go.setPadding(Ui.dp(c, 14), Ui.dp(c, 9), Ui.dp(c, 16), Ui.dp(c, 9));
         go.setBackground(Ui.round(Ui.AMBER, 22, c));
@@ -255,7 +255,7 @@ public final class Widgets {
         ImgView iv = new ImgView(c);
         iv.radius(12);
         iv.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 62), Ui.dp(c, 82)));
-        iv.load(b.cover);
+        iv.load(b);
         row.addView(iv);
 
         LinearLayout col = new LinearLayout(c);

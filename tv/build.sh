@@ -59,6 +59,7 @@ SHARED=(
     "../src/com/shiyin/app/source/Subscriptions.java"
     "../src/com/shiyin/app/source/ChapterRepository.java"
     "../src/com/shiyin/app/source/SearchMatch.java"
+    "../src/com/shiyin/app/source/Recommendations.java"
     "../src/com/shiyin/app/source/SourceHealth.java"
     "../src/com/shiyin/app/source/SourceHealthReceiver.java"
     "../src/com/shiyin/app/lx/LxRuntime.java"

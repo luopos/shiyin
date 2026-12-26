@@ -44,6 +44,16 @@ jobs:
             echo "ANDROID_PLATFORM=$sdk/platforms/android-33"
           } >> "$GITHUB_ENV"
 
+      - name: Test and package Songloft plugin
+        working-directory: songloft-plugin
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          node test-home.cjs
+          npm run build
+          unzip -t dist/shiyin.jsplugin.zip
+          unzip -p dist/shiyin.jsplugin.zip static/index.html | cmp - static/index.html
+
       - name: Restore signing key
         shell: bash
         env:
@@ -112,19 +122,22 @@ jobs:
           apk = release / ('shiyin-tv-' + version + '.apk')
           shutil.copyfile('tv/build/signed/shiyin-tv.apk', apk)
           digest = hashlib.sha256(apk.read_bytes()).hexdigest()
-          (release / 'SHA256SUMS').write_text(digest + '  ' + apk.name + '\n', encoding='utf-8')
+          plugin = release / 'shiyin.jsplugin.zip'
+          shutil.copyfile('songloft-plugin/dist/shiyin.jsplugin.zip', plugin)
+          checksums = ''.join(hashlib.sha256(f.read_bytes()).hexdigest() + '  ' + f.name + chr(10)
+                              for f in (apk, plugin))
+          (release / 'SHA256SUMS').write_text(checksums, encoding='utf-8')
           notes = '\n'.join([
               '## 拾音 TV ' + version,
               '',
               '电视、车机、平板通用的大屏版。包名 `com.shiyin.tv`，可以和手机版同时装，互不影响。',
               '',
-              '### 本次更新：同步共享播放与缓存模块',
-              '- 离线下载改用独立的 128 kbps 默认音质与 10 GB 容量上限（含自动缓存），与在线播放音质互不影响。',
-              '',
-              '### 上一版功能',
-              '',
-              '- **自动换源提速**：候选源改为并发尝试，谁先拿到可播地址就用谁；取播放地址改为单次请求、6 秒超时，源站挂掉时不再干等近一分钟才轮到换源。',
-              '- 延续：播放失败自动换源（可在「我的 → 播放」开关，默认开）、Wi-Fi 自动最高音质与蜂窝 128 / 320 kbps 偏好。',
+              '### 本次更新',
+              '- 首页并发获取懒人听书和听友的书目与封面。零订阅或仅有洛雪时也能浏览推荐。',
+              '- 导航保留首页、书架和我的。首页按分类竖排展示，选择推荐会用清理过的书名跨源搜索。',
+              '- 青少年模式仅请求白名单儿童分类，和普通模式分开缓存。',
+              '- 断网时保留旧推荐，无缓存时显示内置书单。缺少图片时用书名生成封面。',
+              '- 附件含 Songloft 插件，支持普通模式的动态推荐与封面。',
               '',
               '- 订阅只下发规则，搜索、目录、播放数据由 App 本地直连上游；洛雪脚本只在本地沙箱运行。',
               '- 由 GitHub Actions 从本标签源码自动构建，沿用已有安装包签名。',
@@ -182,9 +195,9 @@ jobs:
           set -euo pipefail
           title="拾音 TV ${RELEASE_TAG#tv-v}"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" release/*.apk release/SHA256SUMS --clobber
+            gh release upload "$RELEASE_TAG" release/*.apk release/shiyin.jsplugin.zip release/SHA256SUMS --clobber
             gh release edit "$RELEASE_TAG" --notes-file release/RELEASE_NOTES.md
           else
-            gh release create "$RELEASE_TAG" release/*.apk release/SHA256SUMS \
+            gh release create "$RELEASE_TAG" release/*.apk release/shiyin.jsplugin.zip release/SHA256SUMS \
               --verify-tag --title "$title" --notes-file release/RELEASE_NOTES.md
           fi

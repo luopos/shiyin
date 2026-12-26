@@ -297,7 +297,7 @@ public class TvDetailActivity extends Activity {
         cover = new ImgView(this);
         cover.radius(10);
         cover.setLayoutParams(new LinearLayout.LayoutParams(coverW, coverH));
-        cover.load(book.cover);
+        cover.load(book);
         info.addView(cover);
 
         LinearLayout meta = new LinearLayout(this);
@@ -610,7 +610,7 @@ public class TvDetailActivity extends Activity {
 
         descView.setText(book.desc);
         descBlock.setVisibility(book.desc.length() == 0 ? View.GONE : View.VISIBLE);
-        if (cover != null && book.cover.length() > 0) cover.load(book.cover);
+        if (cover != null) cover.load(book);
 
         countView.setText(total > 0
                 ? "共 " + total + " 集 · 每页 " + Source.CHAPTER_PAGE_SIZE + " 集"

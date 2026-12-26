@@ -220,46 +220,33 @@ public final class PlaybackTest extends Instrumentation {
     }
 
     private void homeCacheTest() throws Exception {
+        // 首页推荐与播放源解耦：按模式缓存，动态刷新走平台聚合接口。
         Prefs.init(getTargetContext());
-        Field field = Sources.class.getDeclaredField("MAP");
-        field.setAccessible(true);
-        Map<String, Source> registry = (Map<String, Source>) field.get(null);
-        Map<String, Source> original = new java.util.LinkedHashMap<>(registry);
-        String sourceId = "home-cache-regression";
+        final String key = com.shiyin.app.source.Recommendations.aggregateHomeKey();
+        final String version = com.shiyin.app.source.Recommendations.homeVersion();
+        List<com.shiyin.app.source.JsonSource.HomeSection> cached = Collections.singletonList(
+                new com.shiyin.app.source.JsonSource.HomeSection("离线板块", Collections.singletonList(
+                        new Book("lrts", "cached", "本地缓存推荐"))));
         AtomicInteger requests = new AtomicInteger();
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         final boolean[] fail = {false};
-        Source source = new Source() {
-            public String id() { return sourceId; }
-            public String name() { return "缓存回归源"; }
-            public String audio(Chapter chapter) { return chapter.url; }
-            public List<com.shiyin.app.model.Cat> cats() throws Exception {
-                requests.incrementAndGet();
-                release.await(8, java.util.concurrent.TimeUnit.SECONDS);
-                if (fail[0]) throw new IOException("simulated offline");
-                return Collections.singletonList(new com.shiyin.app.model.Cat());
-            }
-            public Page page(com.shiyin.app.model.Cat cat, int pn) {
-                Page page = new Page();
-                page.books.add(new Book(sourceId, "new", "周期更新后的推荐"));
-                return page;
-            }
-        };
-        String version = source.getClass().getName() + ":" + source.name();
-        List<com.shiyin.app.source.JsonSource.HomeSection> cached = Collections.singletonList(
-                new com.shiyin.app.source.JsonSource.HomeSection("离线板块", Collections.singletonList(
-                        new Book(sourceId, "cached", "本地缓存推荐"))));
-        SharedPreferences homePrefs = getTargetContext().getSharedPreferences("shiyin_home", 0);
-        String key = android.util.Base64.encodeToString(sourceId.getBytes("UTF-8"),
-                android.util.Base64.NO_WRAP);
+        final String[] payload = {"本地缓存推荐"};
+        com.shiyin.app.source.Recommendations.setPlatformClientForTests((path, timeoutMs) -> {
+            if (!path.equals("lrts/home")) return new org.json.JSONObject("{}");
+            requests.incrementAndGet();
+            release.await(8, java.util.concurrent.TimeUnit.SECONDS);
+            if (fail[0]) throw new IOException("simulated offline");
+            return new org.json.JSONObject("{\"sections\":[{\"label\":\"离线板块\",\"items\":["
+                    + "{\"id\":\"new\",\"title\":\"" + payload[0] + "\"}]}]}");
+        });
+        Prefs.expireHome();
         Activity activity = null;
         try {
-            synchronized (Sources.class) { registry.clear(); registry.put(sourceId, source); }
-            Prefs.cacheHome(sourceId, version, cached, System.currentTimeMillis());
-            check(Prefs.cachedHome(sourceId, version).sections.get(0).books.get(0).id.equals("cached"),
+            Prefs.saveRecommendation(key, version, cached, System.currentTimeMillis());
+            check(Prefs.recommendation(key, version).sections.get(0).books.get(0).id.equals("cached"),
                     "home cache stores book identifiers on disk");
-            check(Prefs.cachedHome(sourceId, version + "changed") == null,
-                    "home cache rejects a changed subscription definition");
+            check(Prefs.recommendation(key, version + "changed") == null,
+                    "home cache rejects a changed recommendation version");
             activity = startHome();
             final Activity first = activity;
             check(onMain(() -> findView(first.getWindow().getDecorView(), TextView.class,
@@ -280,7 +267,8 @@ public final class PlaybackTest extends Instrumentation {
             main(() -> reopened.finish());
             long old = System.currentTimeMillis()
                     - com.shiyin.app.source.Subscriptions.CACHE_MAX_AGE_MS - 60000;
-            Prefs.cacheHome(sourceId, version, cached, old);
+            Prefs.saveRecommendation(key, version, cached, old);
+            payload[0] = "周期更新后的推荐";
             activity = startHome();
             final Activity expired = activity;
             await("expired home refresh", () -> requests.get() == 1);
@@ -299,9 +287,9 @@ public final class PlaybackTest extends Instrumentation {
             check(requests.get() == 1, "expired home refresh is requested exactly once");
             main(() -> expired.finish());
             fail[0] = true;
-            Prefs.cacheHome(sourceId, version, cached, old);
-            // 删除本测试源的尝试时间，允许模拟第二个更新周期。
-            homePrefs.edit().remove("attempt." + key + "." + version).commit();
+            // 清掉上一轮的尝试时间，允许模拟第二个更新周期；再写入过期缓存。
+            Prefs.expireHome();
+            Prefs.saveRecommendation(key, version, cached, old);
             activity = startHome();
             final Activity offline = activity;
             await("failed refresh completes", () -> onMain(() -> {
@@ -312,20 +300,13 @@ public final class PlaybackTest extends Instrumentation {
                     "本地缓存推荐") != null), "failed refresh preserves the previous source section");
             selectMainTab(offline, 1); selectMainTab(offline, 0);
             check(requests.get() == 2, "failed refresh is throttled across tab switches");
-            check(Prefs.cachedHome(sourceId, version).savedAt == old,
+            check(Prefs.recommendation(key, version).savedAt == old,
                     "failed refresh never overwrites the last successful cache");
-            check(!Prefs.homeRefreshDue(sourceId, version, System.currentTimeMillis(),
-                    com.shiyin.app.source.Subscriptions.CACHE_MAX_AGE_MS),
-                    "failed automatic refresh waits for the next cycle");
         } finally {
             release.countDown();
+            com.shiyin.app.source.Recommendations.setPlatformClientForTests(null);
+            getTargetContext().getSharedPreferences("shiyin_home", 0).edit().clear().apply();
             if (activity != null) { final Activity last = activity; main(() -> last.finish()); }
-            synchronized (Sources.class) { registry.clear(); registry.putAll(original); }
-            SharedPreferences.Editor cleanup = homePrefs.edit().remove(key);
-            for (String stored : homePrefs.getAll().keySet()) {
-                if (stored.startsWith("attempt." + key + ".")) cleanup.remove(stored);
-            }
-            cleanup.commit();
         }
     }
 

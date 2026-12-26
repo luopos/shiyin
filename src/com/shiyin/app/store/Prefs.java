@@ -273,7 +273,12 @@ public final class Prefs {
     public static boolean recommendationRefreshDue(String key, String version, long now, long cycle) {
         CachedHome cached = recommendation(key, version);
         if (cached != null && cached.savedAt > 0 && now - cached.savedAt < cycle) return false;
-        return true;
+        // 没有任何缓存时必须放行重试，否则首次加载失败会空屏一整个更新周期。
+        if (cached == null) return true;
+        // 有旧缓存但刷新失败也记录尝试时间，避免每次切页都重试网络；
+        // expireHome 会清掉 attempt.* 让下次立刻刷新。
+        long attempted = homeSp.getLong("attempt." + recommendationKey(key, version) + "." + version, 0);
+        return attempted <= 0 || now - attempted >= cycle;
     }
 
     /** 与源配置绑定；过期仍可展示，只有成功的新结果才覆盖旧推荐。 */

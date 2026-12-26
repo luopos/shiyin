@@ -284,7 +284,7 @@ public class DetailActivity extends Activity {
         headCover = new ImgView(this);
         headCover.radius(12);
         headCover.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 104), Ui.dp(this, 138)));
-        headCover.load(book.cover);
+        headCover.load(book);
         head.addView(headCover);
 
         LinearLayout col = new LinearLayout(this);

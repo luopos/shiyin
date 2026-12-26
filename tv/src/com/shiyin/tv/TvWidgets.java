@@ -238,7 +238,7 @@ public final class TvWidgets {
         TvCover cover = new TvCover(c);
         cover.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, coverHeightDp)));
-        cover.load(b.cover);
+        cover.load(b);
         box.addView(cover);
 
         TextView t = Ui.text(c, b.title, 15f, Ui.TEXT);
@@ -258,6 +258,10 @@ public final class TvWidgets {
     }
 
     public static View bookRow(Context c, Book b, View.OnClickListener onClick) {
+        return bookRow(c, b, onClick, false);
+    }
+
+    public static View bookRow(Context c, Book b, View.OnClickListener onClick, boolean recommendation) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -269,7 +273,7 @@ public final class TvWidgets {
         TvCover cover = new TvCover(c);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 76));
         cover.setLayoutParams(clp);
-        cover.load(b.cover);
+        cover.load(b);
         row.addView(cover);
 
         LinearLayout col = vbox(c);
@@ -293,7 +297,8 @@ public final class TvWidgets {
             col.addView(s);
         }
 
-        String line3 = join(b.status, TvWidgets.srcName(b.source));
+        String line3 = recommendation ? "按书名跨源搜索"
+                : join(b.status, TvWidgets.srcName(b.source));
         if (line3.length() > 0) {
             TextView s = Ui.text(c, line3, 14f, Ui.DIM2);
             s.setMaxLines(1);

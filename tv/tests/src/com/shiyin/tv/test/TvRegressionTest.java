@@ -34,8 +34,8 @@ import java.util.List;
  * TV 版回归测试（instrumentation，无 AndroidX）。
  *
  * <p>用本地 HTTP fixture 当订阅源，走真实链路：订阅 JSON → Sources 注册 →
- * 首页/分类请求 → 真实 D-pad 按键 → 详情 Intent。
- * 断言点：横屏、首页书卡渲染、焦点移动与确认键、分类两级、书架/我的、订阅增删。
+ * 首页请求 → 真实 D-pad 按键 → 搜索 Intent。
+ * 断言点：横屏、首页书卡渲染、焦点移动与确认键、三项导航、书架/我的、订阅增删。
  */
 public final class TvRegressionTest extends Instrumentation {
 
@@ -177,7 +177,7 @@ public final class TvRegressionTest extends Instrumentation {
     private String responseFor(String request) {
         if (request.contains("/home")) {
             return "{\"items\":["
-                    + "{\"id\":\"b1\",\"title\":\"电视测试书一\",\"author\":\"作者甲\","
+                    + "{\"source\":\"lrts\",\"id\":\"b1\",\"title\":\"电视测试书一\",\"author\":\"作者甲\","
                     + "\"cover\":\"\"},"
                     + "{\"id\":\"b2\",\"title\":\"电视测试书二\",\"author\":\"作者乙\","
                     + "\"cover\":\"\"}]}";
@@ -274,6 +274,20 @@ public final class TvRegressionTest extends Instrumentation {
 
     private void homeAndDpadTest() throws Exception {
         installFixture();
+        Prefs.expireHome();
+        com.shiyin.app.source.Recommendations.setPlatformClientForTests(
+                new com.shiyin.app.source.Recommendations.PlatformClient() {
+                    @Override
+                    public org.json.JSONObject get(String path, int timeoutMs) throws Exception {
+                        if (path.startsWith("lrts/")) {
+                            return new org.json.JSONObject("{\"sections\":[{\"label\":\"推荐精选\",\"items\":["
+                                    + "{\"source\":\"lrts\",\"id\":\"b1\",\"title\":\"鬼吹灯|牛大宝领衔演播|精品多人剧\",\"author\":\"天下霸唱\"},"
+                                    + "{\"id\":\"b2\",\"source\":\"lrts\",\"title\":\"第二本推荐|精品多人剧\",\"author\":\"作者乙\"}"
+                                    + "]}]}");
+                        }
+                        return new org.json.JSONObject("{}");
+                    }
+                });
         Activity main = startMain();
         try {
             check(onMain(new Condition() {
@@ -290,33 +304,33 @@ public final class TvRegressionTest extends Instrumentation {
                 }
             });
 
-            await("首页渲染书卡", new Condition() {
+            await("首页渲染动态平台推荐书卡", new Condition() {
                 @Override
                 public boolean ok() {
                     return onMain(new Condition() {
                         @Override
                         public boolean ok() {
                             return findView(main.getWindow().getDecorView(), TextView.class,
-                                    "电视测试书一") != null;
+                                    "鬼吹灯") != null;
                         }
                     });
                 }
             });
-            check(true, "home renders book titles from the subscription fixture");
+            check(true, "home renders dynamic platform recommendations");
             check(onMain(new Condition() {
                 @Override
                 public boolean ok() {
                     return findView(main.getWindow().getDecorView(), TextView.class,
-                            "电视测试源") != null;
+                            "牛大宝领衔") == null;
                 }
-            }), "home groups books into a per-source section");
+            }), "TV recommendation titles are cleaned");
 
-            // 焦点放到第一本书卡，再用真实按键向右移动。
+            // 焦点放到第一本书卡，再用真实按键向下移动到下一本推荐。
             main(new Runnable() {
                 @Override
                 public void run() {
                     TextView title = findView(main.getWindow().getDecorView(), TextView.class,
-                            "电视测试书一");
+                            "鬼吹灯");
                     View card = focusableAncestor(title);
                     if (card == null) throw new AssertionError("书卡不可聚焦");
                     check(card.requestFocusFromTouch(), "first book card accepts D-pad focus");
@@ -330,66 +344,34 @@ public final class TvRegressionTest extends Instrumentation {
                 }
             });
             check(before[0] != null, "home has a focused view before key events");
-            sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
-            SystemClock.sleep(250);
-            final View[] after = new View[1];
-            main(new Runnable() {
-                @Override
-                public void run() {
-                    after[0] = main.getCurrentFocus();
-                }
-            });
-            check(after[0] != null && after[0] != before[0],
-                    "DPAD_RIGHT moves focus between book cards");
             sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
-            SystemClock.sleep(250);
-            check(true, "DPAD_DOWN is handled without crash");
-
-            // 详情页由 impl-c 提供；类存在就必须能被 ActivityMonitor 捕获，
-            // 不存在时主界面必须只是 Toast，不允许崩溃。
-            boolean detailExists;
-            try {
-                Class.forName("com.shiyin.tv.TvDetailActivity");
-                detailExists = true;
-            } catch (Throwable missing) {
-                detailExists = false;
-            }
-            final String[] focusInfo = new String[1];
-            main(new Runnable() {
-                @Override
-                public void run() {
-                    View focused = main.getCurrentFocus();
-                    focusInfo[0] = focused == null ? "null"
-                            : focused.getClass().getName() + " clickable=" + focused.isClickable()
-                            + " focusable=" + focused.isFocusable() + " w=" + focused.getWidth();
-                }
-            });
-            note("focus before ENTER: " + focusInfo[0]);
-            ActivityMonitor monitor = addMonitor("com.shiyin.tv.TvDetailActivity", null, false);
+            waitForIdleSync();
+            ActivityMonitor monitor = addMonitor("com.shiyin.tv.TvSearchActivity", null, false);
             sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
-            if (detailExists) {
-                Activity detail = waitForMonitorWithTimeout(monitor, 4000);
-                note("monitor result: " + detail + " / focus=" + focusInfo[0]);
-                check(detail != null, "ENTER on a book card opens TvDetailActivity");
-                if (detail != null) {
-                    final Activity close = detail;
-                    main(new Runnable() {
-                        @Override
-                        public void run() {
-                            close.finish();
-                        }
-                    });
-                }
-            } else {
-                SystemClock.sleep(600);
-                note("TvDetailActivity 尚未落地：ENTER 走 Nav 的反射降级（Toast），不算失败");
-                check(true, "ENTER without TvDetailActivity degrades gracefully");
-            }
+            final Activity search = waitForMonitorWithTimeout(monitor, 4000);
             removeMonitor(monitor);
-
-            // 切到分类：内容区最左侧按 LEFT 回导航栏，再 DOWN 到「分类」。
+            check(search != null && "第二本推荐".equals(search.getIntent().getStringExtra("keyword")),
+                    "DOWN then OK searches the next recommendation by title");
+            if (search != null) {
+                // 搜索页屏幕键盘按键必须够宽，不能被挤成竖条。
+                await("搜索页键盘布局完成", new Condition() {
+                    @Override public boolean ok() {
+                        return onMain(new Condition() {
+                            @Override public boolean ok() {
+                                TextView k = findView(search.getWindow().getDecorView(), TextView.class, "Q");
+                                return k != null && k.getWidth() >= 60 && k.getHeight() >= 60;
+                            }
+                        });
+                    }
+                });
+                check(true, "search keyboard keys are wide enough to read");
+                screenshot("tv-search.png");
+                main(() -> search.finish());
+            }
+            waitForIdleSync();
             splashTabs(main);
         } finally {
+            com.shiyin.app.source.Recommendations.setPlatformClientForTests(null);
             final Activity close = main;
             main(new Runnable() {
                 @Override
@@ -439,66 +421,8 @@ public final class TvRegressionTest extends Instrumentation {
     }
 
     private void splashTabs(Activity main) {
-        openNav(main, "分类");
-        await("分类根列表出现 fixture 分类", new Condition() {
-            @Override
-            public boolean ok() {
-                return onMain(new Condition() {
-                    @Override
-                    public boolean ok() {
-                        return findView(main.getWindow().getDecorView(), TextView.class,
-                                "测试分类") != null;
-                    }
-                });
-            }
-        });
-        check(true, "category tab lists root categories from the subscription");
-        screenshot("tv-cats.png");
-
-        // 切 tab 后焦点仍留在左栏（TV 常见交互），RIGHT 进内容区，OK 打开根分类。
-        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
-        SystemClock.sleep(600);
-        final String[] afterRight = new String[1];
-        main(new Runnable() {
-            @Override
-            public void run() {
-                View f = main.getCurrentFocus();
-                afterRight[0] = f == null ? "null" : f.getClass().getName()
-                        + " clickable=" + f.isClickable() + " focusable=" + f.isFocusable();
-            }
-        });
-        note("focus after RIGHT on cats: " + afterRight[0]);
-        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
-        SystemClock.sleep(1200);
-        await("子分类书目出现", new Condition() {
-            @Override
-            public boolean ok() {
-                return onMain(new Condition() {
-                    @Override
-                    public boolean ok() {
-                        return findView(main.getWindow().getDecorView(), TextView.class,
-                                "分类书目甲") != null;
-                    }
-                });
-            }
-        });
-        check(onMain(new Condition() {
-            @Override
-            public boolean ok() {
-                return findView(main.getWindow().getDecorView(), TextView.class,
-                        "子分类甲") != null;
-            }
-        }), "category subpage shows child chips and books");
-        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
-        SystemClock.sleep(700);
-        check(onMain(new Condition() {
-            @Override
-            public boolean ok() {
-                return findView(main.getWindow().getDecorView(), TextView.class,
-                        "测试分类") != null;
-            }
-        }), "BACK returns from the category detail to the root list");
-
+        check(onMain(() -> findExactText(main.getWindow().getDecorView(), "分类") == null),
+                "no separate category tab");
         openNav(main, "我的");
         check(onMain(new Condition() {
             @Override
@@ -631,6 +555,9 @@ public final class TvRegressionTest extends Instrumentation {
             finish(-1, outcome);
         } finally {
             stopFixtureServer();
+            // 回归注入的是无封面假书目，绝不能留在真实首页缓存里覆盖平台真实封面。
+            Prefs.expireHome();
+            getTargetContext().getSharedPreferences("shiyin_home", 0).edit().clear().apply();
             try {
                 Subscriptions.remove(FIXTURE_URL);
             } catch (Throwable ignored) {

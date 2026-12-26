@@ -347,6 +347,11 @@ public final class KidMode {
         return Collections.unmodifiableSet(out);
     }
 
+    public static boolean allowsChildCategory(String platform, String id) {
+        Set<String> allowed = ALLOWED_LEAVES.get(platform);
+        return allowed != null && allowed.contains(id);
+    }
+
     private static boolean isKidSource(String sourceId) {
         return ALLOWED_ROOTS.containsKey(sourceId) || ALLOWED_LEAVES.containsKey(sourceId);
     }

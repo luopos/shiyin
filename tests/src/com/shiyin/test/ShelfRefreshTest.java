@@ -56,6 +56,11 @@ public final class ShelfRefreshTest extends Instrumentation {
     @Override public void onStart() {
         Bundle out = new Bundle();
         try {
+            // 与前面用例隔离：确保青少年模式关闭，否则书架会被白名单过滤掉。
+            getTargetContext().getSharedPreferences("shiyin_kid", 0).edit().clear().commit();
+            com.shiyin.app.kid.KidMode.init(getTargetContext());
+            // 幂等：清掉上次失败可能残留的书架数据，否则 toggleShelf 会把已存在的书切掉。
+            getTargetContext().getSharedPreferences("shiyin", 0).edit().remove("shelf").apply();
             Prefs.init(getTargetContext());
             final Book removed = book("shelf_remove", "即时移除测试书");
             final Book kept = book("shelf_keep", "保留测试书");
@@ -71,7 +76,7 @@ public final class ShelfRefreshTest extends Instrumentation {
 
             Field tabField = MainActivity.class.getDeclaredField("tab");
             tabField.setAccessible(true);
-            tabField.setInt(activity, 2);
+            tabField.setInt(activity, 1);
             Method showShelf = MainActivity.class.getDeclaredMethod("showShelf");
             showShelf.setAccessible(true);
             main(() -> {

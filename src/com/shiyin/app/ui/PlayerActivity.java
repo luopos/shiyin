@@ -253,7 +253,7 @@ public class PlayerActivity extends Activity implements Player.Listener {
             finish();
             return;
         }
-        cover.load(b.cover);
+        cover.load(b);
         title.setText(b.title);
         Chapter c = p.chapter();
         chapter.setText(c == null ? "" : c.title);

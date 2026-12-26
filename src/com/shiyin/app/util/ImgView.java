@@ -4,9 +4,13 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextPaint;
 import android.util.LruCache;
 import android.widget.ImageView;
 
@@ -28,10 +32,17 @@ public final class ImgView extends ImageView {
             return bitmap.getByteCount();
         }
     };
+    private static final LruCache<String, Bitmap> PLACEHOLDERS =
+            new LruCache<String, Bitmap>(2 * 1024 * 1024) {
+        @Override protected int sizeOf(String key, Bitmap bitmap) {
+            return bitmap.getByteCount();
+        }
+    };
     private static final ExecutorService POOL = Executors.newFixedThreadPool(16);
     private static final Map<String, List<Callback>> WAITERS = new HashMap<>();
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private String current;
+    private String currentTitle = "";
     private float radiusDp = 8f;
 
     public interface Callback { void loaded(Bitmap bitmap); }
@@ -48,15 +59,67 @@ public final class ImgView extends ImageView {
     }
 
     public void load(final String url) {
-        if (url != null && url.equals(current) && getDrawable() != null) return;
+        load(url, "");
+    }
+
+    /** 有封面用封面，没有或拉取失败时用书名生成一张渐变占位封面，避免整屏灰块。 */
+    public void load(Book book) {
+        String url = book == null ? "" : book.cover;
+        String title = book == null ? "" : book.title;
+        load(url, title == null ? "" : title);
+    }
+
+    public void load(final String url, final String fallbackTitle) {
+        if (url != null && url.equals(current) && currentTitle.equals(fallbackTitle) && getDrawable() != null) return;
         current = url;
+        currentTitle = fallbackTitle;
         setImageDrawable(null);
-        if (url == null || url.isEmpty()) return;
+        if (url == null || url.isEmpty()) {
+            setImageBitmap(placeholder(fallbackTitle));
+            return;
+        }
         loadBitmap(url, new Callback() {
             @Override public void loaded(Bitmap bitmap) {
-                if (url.equals(current) && bitmap != null) setImageBitmap(bitmap);
+                if (!url.equals(current) || !currentTitle.equals(fallbackTitle)) return;
+                setImageBitmap(bitmap != null ? bitmap : placeholder(fallbackTitle));
             }
         });
+    }
+
+    /** 按书名稳定生成渐变+标题占位封面，纯本地，不依赖网络。 */
+    public static Bitmap placeholder(String title) {
+        String name = title == null ? "" : title.trim();
+        synchronized (PLACEHOLDERS) {
+            Bitmap cached = PLACEHOLDERS.get(name);
+            if (cached != null) return cached;
+        }
+        int w = 180, h = 240;
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+        Canvas canvas = new Canvas(bmp);
+        int hash = name.hashCode();
+        int hue = (hash & Integer.MAX_VALUE) % 6;
+        int[][] pairs = {
+                {0xFF2B4C7E, 0xFF4FD1C5}, {0xFF6B3FA0, 0xFFF5A524},
+                {0xFF1F6E5C, 0xFF7FD8A4}, {0xFF9B3B4B, 0xFFF0A868},
+                {0xFF2C5D8F, 0xFF8FB8DE}, {0xFF4A4A7A, 0xFFC28FD8}
+        };
+        int[] pair = pairs[hue];
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setShader(new LinearGradient(0, 0, w, h, pair[0], pair[1], Shader.TileMode.CLAMP));
+        canvas.drawRect(0, 0, w, h, bg);
+
+        String label = name.length() > 4 ? name.substring(0, 4) : name;
+        if (label.length() == 0) label = "拾音";
+        TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        text.setColor(0xFFFFFFFF);
+        text.setFakeBoldText(true);
+        float size = label.length() <= 2 ? 44f : 30f;
+        text.setTextSize(size);
+        float tw = text.measureText(label);
+        float baseline = h / 2f + size / 3f;
+        canvas.drawText(label, (w - tw) / 2f, baseline, text);
+        synchronized (PLACEHOLDERS) { PLACEHOLDERS.put(name, bmp); }
+        return bmp;
     }
 
     /**

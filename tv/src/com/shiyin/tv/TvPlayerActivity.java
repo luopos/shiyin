@@ -407,7 +407,7 @@ public class TvPlayerActivity extends Activity implements Player.Listener {
         Player p = Player.get();
         Book b = currentBook();
         titleView.setText(b.title.length() == 0 ? "未选择书籍" : b.title);
-        if (b.cover.length() > 0) cover.load(b.cover);
+        if (cover != null) cover.load(b);
 
         Chapter c = p.chapter();
         chapterView.setText(c == null || c.title == null ? "—" : c.title);

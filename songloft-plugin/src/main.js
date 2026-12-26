@@ -2,7 +2,7 @@
  * 听书音源 - Songloft JS Plugin (声明式订阅引擎版)
  *
  * 移植自 luopos/shiyin 的 JsonSource 引擎：订阅 shiyin-sources v1 JSON，
- * 源由订阅内容驱动（模板变量 + JSON 点路径），不硬编码任何接口地址。
+ * 播放源由订阅内容驱动，首页推荐由独立的平台接口提供。
  *
  * 订阅管理：add / remove / list / refresh，缓存在 songloft.storage，24h 自动刷新。
  * 订阅来源：用户在「订阅源」中自行添加（DEFAULT_SUB_URL 留空表示不预置默认订阅）。断网用缓存兜底。
@@ -1729,8 +1729,8 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
     <div class="nav-sub"><span class="nav-badge">TV</span></div>
     <button class="nav-search" id="nav-search" title="搜索">🔍</button>
     <div class="nav-gap"></div>
-    <button class="nav-item on" data-tab="shelf"><span class="ico">▥</span><span class="lbl">书架</span></button>
-    <button class="nav-item" data-tab="find"><span class="ico">▤</span><span class="lbl">发现</span></button>
+    <button class="nav-item on" data-tab="find"><span class="ico">⌂</span><span class="lbl">首页</span></button>
+    <button class="nav-item" data-tab="shelf"><span class="ico">▥</span><span class="lbl">书架</span></button>
     <button class="nav-item" data-tab="mine"><span class="ico">⚙</span><span class="lbl">我的</span></button>
     <div class="nav-fill"></div>
     <div class="nav-hint">OK 确认<br>← → 移动<br>BACK 返回</div>
@@ -1739,16 +1739,24 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
   <main class="content" id="content">
 
     <!-- ===== 书架 ===== -->
-    <section class="page on" id="pg-shelf">
+    <section class="page" id="pg-shelf">
       <div class="ph"><h1>书架</h1><p>点按打开 · 长按管理</p></div>
       <div id="shelf-recent"></div>
       <div id="shelf-main"></div>
       <div style="height:110px"></div>
     </section>
 
-    <!-- ===== 发现（内容源） ===== -->
-    <section class="page" id="pg-find">
-      <div class="ph"><h1>发现</h1><p>订阅源 · 搜索 · 导入曲库</p></div>
+    <!-- ===== 首页（内容源） ===== -->
+    <section class="page on" id="pg-find">
+      <div class="ph"><h1>首页</h1><p>订阅源 · 搜索 · 导入曲库</p></div>
+      <div class="st"><i></i><b>搜索 · 导入</b></div>
+      <div class="sbox">
+        <select id="src" class="inp" style="min-width:110px"><option value="">全部源</option></select>
+        <input id="kw" class="inp" style="flex:1" placeholder="书名 / 作者">
+        <button id="btn" class="btn sm pri">搜索</button>
+      </div>
+      <div id="out" style="padding:14px 24px 0"></div>
+      <div id="recommendations"></div>
       <div class="st"><i></i><b>订阅源</b></div>
       <div class="panel">
         <div class="rr">
@@ -1758,13 +1766,6 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
         </div>
         <div id="sublist" style="margin-top:10px"></div>
       </div>
-      <div class="st"><i></i><b>搜索 · 导入</b></div>
-      <div class="sbox">
-        <select id="src" class="inp" style="min-width:110px"><option value="">全部源</option></select>
-        <input id="kw" class="inp" style="flex:1" placeholder="书名 / 作者">
-        <button id="btn" class="btn sm pri">搜索</button>
-      </div>
-      <div id="out" style="padding:14px 24px 0"></div>
       <div style="height:40px"></div>
     </section>
 
@@ -1894,7 +1895,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:var(--dim);ma
 <script>
 var base='/api/v1/jsplugin/shiyin';
 var PB=base+'/api/player';
-var pBooks=[],pState=null,pEps={},pCovers={},pCurBook=0,pAuto=true,pBusy=false,pPage='shelf',pTab='shelf';
+var pBooks=[],pState=null,pEps={},pCovers={},pCurBook=0,pAuto=true,pBusy=false,pPage='find',pTab='find';
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function fmtTime(ts){if(!ts)return '从未';var a=Date.now()-ts;if(a<0)return '刚刚';var m=Math.floor(a/60000);if(m<1)return '刚刚';if(m<60)return m+'分钟前';var h=Math.floor(m/60);if(h<24)return h+'小时前';return Math.floor(h/24)+'天前'}
@@ -1982,7 +1983,7 @@ function renderShelf(){
   var mainBox=document.getElementById('shelf-main');
   recentBox.innerHTML='';mainBox.innerHTML='';
   if(!pBooks.length){
-    mainBox.innerHTML='<div class="empty">书架还是空的<br>到「发现」搜索并导入一本听书</div>';
+    mainBox.innerHTML='<div class="empty">书架还是空的<br>到「首页」搜索并导入一本听书</div>';
     return;
   }
   var playingPid=pState&&Number(pState.playlist_id)>0?Number(pState.playlist_id):0;
@@ -2310,7 +2311,66 @@ async function doImport(btn,src,id,title){
   }catch(e){btn.disabled=false;btn.textContent='重试导入';alert('导入失败：'+e.message)}
 }
 
-setTab('shelf');
+function cleanRecommendationTitle(raw){
+  var s=String(raw||'').trim()
+    .replace(/[【】\\[\\]（）(){}<>《》]/g,' ')
+    .replace(/(?:[\\s·•|｜：:,-]*(?:全集|完结|全本|有声书|多人有声剧|精品|畅听|全网热播))+$/,'')
+    .trim();
+  var parts=s.split(/\\s*[|｜丨：:]\\s*/);
+  var primary=parts.length?parts[0]:'';
+  return primary.replace(/(?:高清|免费|正版|全集|完结|全本|爆款|精品|有声书|多人有声剧|有声小说|全网热播|强烈推荐|热播中|畅听|已完结|精选|主播|演播|作者|原著)/gi,' ')
+    .replace(/\\s+/g,' ')
+    .replace(/^[\\s:：,，、·•・-]+|[\\s:：,，、·•・-]+$/g,'').trim().slice(0,36);
+}
+function renderRecommendations(groups){
+  var seen=Object.create(null), count=0, fragment=document.createDocumentFragment();
+  groups.forEach(function(group){
+    var list=el('div','panel');
+    group.items.forEach(function(item){
+      var title=cleanRecommendationTitle(item.title), key=title.toLowerCase();
+      if(!key||seen[key])return;
+      seen[key]=true;
+      var button=el('button','row'), cover=el('span','cv'), col=el('span','col');
+      cover.style.background='linear-gradient(140deg,#2b4c7e,#478f94)';
+      cover.style.color='white';
+      function fallback(){cover.textContent=title.slice(0,2)}
+      if(item.cover&&item.cover.indexOf('https://')===0){
+        var img=el('img');img.loading='lazy';img.alt='';img.referrerPolicy='no-referrer';
+        img.onerror=fallback;cover.appendChild(img);img.src=item.cover;
+      }else fallback();
+      var text=el('div','t1');text.textContent=title;col.appendChild(text);
+      if(item.author){var sub=el('div','t2');sub.textContent=item.author;col.appendChild(sub)}
+      button.appendChild(cover);button.appendChild(col);
+      button.onclick=function(){
+        document.getElementById('kw').value=title;document.getElementById('src').value='';
+        doSearch();document.getElementById('btn').focus();document.getElementById('content').scrollTop=0;
+      };
+      list.appendChild(button);count++;
+    });
+    if(!list.childElementCount)return;
+    sectionTitle(fragment,group.label,'按书名搜索全部源');fragment.appendChild(list);
+  });
+  if(!count)return false;
+  var box=document.getElementById('recommendations');box.innerHTML='';box.appendChild(fragment);
+  return true;
+}
+async function loadRecommendations(){
+  var key='shiyin-home-v1', cached=false;
+  try{cached=renderRecommendations(JSON.parse(localStorage.getItem(key)||'[]'))}catch(e){}
+  if(!cached)renderRecommendations([
+    ['经典名著','三国演义','西游记','红楼梦','水浒传','茶馆','骆驼祥子'],
+    ['悬疑推理','福尔摩斯探案集','盗墓笔记','鬼吹灯','无人生还','东方快车谋杀案'],
+    ['历史人文','史记','资治通鉴','明朝那些事儿','上下五千年','曾国藩']
+  ].map(function(group){return {label:group[0],items:group.slice(1).map(function(title){return {title:title}})}}));
+  try{
+    var r=await fetch(base+'/api/recommendations');
+    if(!r.ok)return;
+    var d=await r.json();
+    if(d.ok&&renderRecommendations(d.sections))localStorage.setItem(key,JSON.stringify(d.sections));
+  }catch(e){}
+}
+loadRecommendations();
+setTab('find');
 loadPlayer();
 setInterval(function(){if(!document.hidden)loadPlayer()},5000);
 </script>
@@ -2342,6 +2402,32 @@ globalThis.onHTTPRequest = async function (req) {
     if (path === '/api/sources') return json(200, { ok: true, count: SOURCES.length,
       sources: SOURCES.map(function (s) { return { id: sourceId(s.spec), name: sourceName(s.spec), desc: s.spec.desc || '' } }) })
     if (path === '/api/base') return json(200, { ok: true, base: await resolvePublicBase() })
+    if (path === '/api/recommendations') {
+      // 首页推荐与已安装音源完全独立，从平台聚合接口实时抓取；同源代理规避跨域。
+      const API = 'https://stock99.kdns.fr/shiyin/api/'
+      const settled = await Promise.allSettled([
+        getJSON(API + 'lrts/home', 11000),
+        getJSON(API + 'tingyou/home', 11000)
+      ])
+      const sections = []
+      settled.forEach(function (r) {
+        if (r.status !== 'fulfilled') return
+        const d = r.value
+        const push = function (label, items) {
+          if (!Array.isArray(items) || !items.length) return
+          const books = items.filter(function (it) { return it && typeof it.title === 'string' && it.title.trim() })
+            .slice(0, 8).map(function (it) {
+              return { title: it.title, cover: String(it.cover || ''), author: String(it.author || '') }
+            })
+          if (books.length) sections.push({ label: label || '推荐精选', items: books })
+        }
+        if (d && Array.isArray(d.sections)) {
+          d.sections.forEach(function (s) { push(s && s.label, s && s.items) })
+        }
+        if (d && Array.isArray(d.items)) push('推荐精选', d.items)
+      })
+      return json(200, { ok: true, sections: sections })
+    }
     if (path === '/api/player/bootstrap' && req.method === 'GET') return await handlePlayerBootstrap(req)
     if (path === '/api/player/books' && req.method === 'GET') return await handlePlayerBooks(req)
     if (path === '/api/player/episodes' && req.method === 'GET') return await handlePlayerEpisodes(req)

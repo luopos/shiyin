@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.os.Build;
+import com.shiyin.app.util.ImgView;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.LruCache;
@@ -45,6 +46,7 @@ public final class TvCover extends ImageView {
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
     private String current;
+    private String currentTitle = "";
     private final float radiusDp = 8f;
 
     public TvCover(Context context) {
@@ -114,10 +116,25 @@ public final class TvCover extends ImageView {
     }
 
     public void load(final String url) {
-        if (url != null && url.equals(current) && getDrawable() != null) return;
+        load(url, "");
+    }
+
+    /** 有封面用封面，没有或拉取失败时用书名生成渐变占位封面。 */
+    public void load(com.shiyin.app.model.Book book) {
+        String url = book == null ? "" : book.cover;
+        String title = book == null ? "" : book.title;
+        load(url, title == null ? "" : title);
+    }
+
+    public void load(final String url, final String fallbackTitle) {
+        if (url != null && url.equals(current) && currentTitle.equals(fallbackTitle) && getDrawable() != null) return;
         current = url;
+        currentTitle = fallbackTitle;
         setImageDrawable(null);
-        if (url == null || url.length() == 0) return;
+        if (url == null || url.length() == 0) {
+            setImageBitmap(ImgView.placeholder(fallbackTitle));
+            return;
+        }
         Bitmap cached = CACHE.get(url);
         if (cached != null) {
             setImageBitmap(cached);
@@ -126,7 +143,8 @@ public final class TvCover extends ImageView {
         loadBitmap(url, new Callback() {
             @Override
             public void onLoaded(Bitmap bitmap) {
-                if (bitmap != null && url.equals(current)) setImageBitmap(bitmap);
+                if (!url.equals(current) || !currentTitle.equals(fallbackTitle)) return;
+                setImageBitmap(bitmap != null ? bitmap : ImgView.placeholder(fallbackTitle));
             }
         });
     }

@@ -22,7 +22,7 @@
 
 1. **Songloft 宿主**（≥ 2.6.0），插件入口 `entryPath = shiyin`
 2. **MIoT 插件**（同宿主）提供小爱音箱播放器代理，端点前缀 `/api/v1/jsplugin/miot/api`
-3. 一个听书订阅 JSON（插件不预置默认订阅，请在「发现 → 订阅源」里添加自己的订阅地址）
+3. 一个听书订阅 JSON（插件不预置默认订阅，请在「首页 → 订阅源」里添加自己的订阅地址）
 
 插件通过 Songloft 提供的 `getToken()` / `getHostUrl()` 调宿主 API，**不在源码里保存任何
 token、账号或设备 ID**；小爱设备从 MIoT `/accounts` 动态取第一个 managed 设备。
@@ -34,7 +34,8 @@ token、账号或设备 ID**；小爱设备从 MIoT `/accounts` 动态取第一�
 ```bash
 cd songloft-plugin
 npm install
-npx songloft-plugin build
+node test-home.cjs --sync
+npm run build
 npx songloft-plugin dev --host http://<宿主IP>:58091 --token <你的token> --once
 ```
 
@@ -75,6 +76,7 @@ songloft-plugin/
 | `POST /api/player/remove` | 从书架移除（保留音频）或彻底删除 |
 | `GET /api/search` / `POST /api/search/topone` | 搜索 / 小爱语音点播 |
 | `GET /api/detail` / `POST /api/import` | 章节详情 / 导入全本 |
+| `GET /api/recommendations` | 普通模式首页的分类书目与封面，无需播放源订阅 |
 | `GET /api/subscriptions` / `POST /api/subscriptions` | 订阅管理 |
 | `GET /api/sources` / `GET /api/base` / `GET /stream` | 源列表 / 公网 base / 音频流代理 |
 
