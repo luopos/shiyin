@@ -679,8 +679,13 @@ public class TvMainActivity extends Activity {
         List<Subscriptions.ManageEntry> subs = Subscriptions.manageEntries();
         if (!subs.isEmpty()) {
             body.addView(TvWidgets.sectionTitle(this, "已添加的订阅（含洛雪脚本）", null, null));
+            body.addView(TvWidgets.hint(this, "按 OK 可刷新或删除"));
             for (final Subscriptions.ManageEntry e : subs) {
-                body.addView(TvWidgets.actionRow(this, e.label, e.sub.replace("\n", " · "),
+                boolean lx = "lx".equals(e.kind);
+                body.addView(TvWidgets.subscriptionRow(this, lx ? "洛雪" : "订阅",
+                        lx ? 0xFFB892E8 : 0xFF6BB6FF,
+                        lx ? 0xFF2C2540 : 0xFF1B2B45,
+                        e.label, e.sub.replace("\n", " · "),
                         new View.OnClickListener() {
                             @Override
                             public void onClick(View v) {

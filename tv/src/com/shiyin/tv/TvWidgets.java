@@ -337,6 +337,39 @@ public final class TvWidgets {
         return row;
     }
 
+    /** 管理订阅卡片行：前缀标签（订阅 / 洛雪）+ 标题 + 副标题，整行可聚焦。 */
+    public static View subscriptionRow(final Context c, final String badgeText,
+                                       final int badgeFg, final int badgeBg,
+                                       final String title, final String sub,
+                                       final View.OnClickListener onClick) {
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(Ui.dp(c, 22), Ui.dp(c, 14), Ui.dp(c, 22), Ui.dp(c, 14));
+        row.setMinimumHeight(Ui.dp(c, 76));
+        row.setOnClickListener(onClick);
+        focusable(row, 0xFF1C2230, FOCUS_FILL, 14);
+
+        TextView badge = Ui.bold(c, badgeText, 12f, badgeFg);
+        badge.setPadding(Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4));
+        badge.setBackground(Ui.round(badgeBg, 8, c));
+        row.addView(badge);
+
+        TextView t = Ui.text(c, title, 17f, Ui.TEXT);
+        t.setMaxLines(2);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setPadding(0, Ui.dp(c, 8), 0, 0);
+        row.addView(t);
+
+        if (sub != null && sub.length() > 0) {
+            TextView v = Ui.text(c, sub, 14f, Ui.DIM2);
+            v.setMaxLines(2);
+            v.setEllipsize(TextUtils.TruncateAt.END);
+            v.setPadding(0, Ui.dp(c, 4), 0, 0);
+            row.addView(v);
+        }
+        return row;
+    }
+
     public static View infoRow(Context c, String title, String value) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
