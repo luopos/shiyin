@@ -1157,13 +1157,77 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
             Ui.toast(this, "还没有订阅，点「添加订阅」添加 JSON 或洛雪 .js 地址");
             return;
         }
-        String[] labels = new String[entries.size()];
+        LinearLayout box = Widgets.vbox(this);
+        TextView hint = Ui.text(this, "点一项可刷新或删除", 12.5f, Ui.DIM2);
+        hint.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 8));
+        box.addView(hint);
+        final AlertDialog[] holder = new AlertDialog[1];
         for (int i = 0; i < entries.size(); i++) {
-            labels[i] = entries.get(i).label + "\n" + entries.get(i).sub;
+            final Subscriptions.ManageEntry e = entries.get(i);
+            box.addView(subscriptionDialogRow(e, holder));
+            if (i < entries.size() - 1) box.addView(Ui.hline(this, 0xFFEDEAE3));
         }
-        new AlertDialog.Builder(this).setTitle("管理订阅（含洛雪脚本）")
-                .setItems(labels, (dialog, which) -> showEntryActions(entries.get(which)))
-                .setNegativeButton("关闭", null).show();
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(box);
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("管理订阅（含洛雪脚本）")
+                .setView(sv)
+                .setNegativeButton("关闭", null)
+                .create();
+        holder[0] = d;
+        d.show();
+    }
+
+    /** 管理订阅弹窗的一行：类型标签 + 标题 + 地址/渠道 + 更新时间，点整行进操作菜单。 */
+    private View subscriptionDialogRow(final Subscriptions.ManageEntry e,
+                                       final AlertDialog[] holder) {
+        boolean lx = "lx".equals(e.kind);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 20), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+        row.setBackground(Widgets.ripple(Ui.BG2));
+        row.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            showEntryActions(e);
+        });
+
+        TextView badge = Ui.bold(this, lx ? "洛雪" : "订阅", 11f,
+                lx ? 0xFF6B3FA0 : Ui.ACCENT);
+        badge.setGravity(Gravity.CENTER);
+        badge.setPadding(Ui.dp(this, 7), Ui.dp(this, 3), Ui.dp(this, 7), Ui.dp(this, 3));
+        badge.setBackground(Ui.round(lx ? 0xFFEFE7F8 : Ui.ACCENT_SOFT, 8, this));
+        row.addView(badge);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        clp.leftMargin = Ui.dp(this, 12);
+        col.setLayoutParams(clp);
+
+        TextView title = Ui.bold(this, e.label, 15f, Ui.TEXT);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setLineSpacing(Ui.dp(this, 2), 1f);
+        col.addView(title);
+
+        String sub = e.sub == null ? "" : e.sub.replace("\n", " · ");
+        if (sub.length() > 0) {
+            TextView subView = Ui.text(this, sub, 12.5f, Ui.DIM2);
+            subView.setMaxLines(4);
+            subView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            subView.setLineSpacing(Ui.dp(this, 3), 1f);
+            subView.setPadding(0, Ui.dp(this, 4), 0, 0);
+            col.addView(subView);
+        }
+        row.addView(col);
+
+        TextView chevron = Ui.text(this, "›", 20f, Ui.DIM2);
+        chevron.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        row.addView(chevron);
+        return row;
     }
 
     private void showEntryActions(final Subscriptions.ManageEntry e) {
