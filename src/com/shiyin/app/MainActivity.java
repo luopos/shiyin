@@ -48,7 +48,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 
-/** 主界面：首页 / 分类 / 书架 / 我的 四个 tab + 底部迷你播放条。 */
+/** 主界面：首页 / 书架 / 我的 三个 tab + 底部迷你播放条。 */
 public class MainActivity extends Activity implements Player.Listener, KidMode.Listener {
 
     private FrameLayout content;
@@ -57,7 +57,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
     private TextView miniTitle;
     private TextView miniSub;
     private ImageView miniBtn;
-    private final TextView[] tabs = new TextView[4];
+    private final TextView[] tabs = new TextView[3];
 
     private int tab = 0;
     private volatile int updateRequestGeneration;
@@ -95,7 +95,6 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
             {"童话寓言", "安徒生童话", "格林童话", "伊索寓言", "小王子", "一千零一夜"},
             {"科普启蒙", "十万个为什么", "小蝌蚪找妈妈", "中国神话故事", "成语故事", "恐龙百科"},
     };
-    /** 分类页在没有分类树时给的主题搜索快捷入口，不是首页推荐。 */
     private static final String[] KID_THEME_KEYWORDS = {"睡前故事", "儿童故事", "童话故事", "儿歌"};
     private static final String[] GENERAL_THEME_KEYWORDS = {"经典名著", "悬疑推理", "历史人文", "有声小说"};
 
@@ -137,7 +136,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         super.onResume();
         refreshMini();
         // 详情页可能刚加入/移出书架；主 Activity 仍在栈中，返回时需重读持久化书架并重建页。
-        if (tab == 2) showShelf();
+        if (tab == 1) showShelf();
     }
 
     @Override
@@ -430,11 +429,10 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         bar.setBackgroundColor(Ui.BG2);
         bar.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
 
-        String[] names = {"首页", "分类", "书架", "我的"};
+        String[] names = {"首页", "书架", "我的"};
         // 矢量图标：不依赖系统 emoji 字体，老机型 / 精简 ROM 上不会缺字变成豆腐块。
-        int[] icons = {R.drawable.ic_tab_home, R.drawable.ic_tab_category,
-                R.drawable.ic_tab_shelf, R.drawable.ic_tab_profile};
-        for (int i = 0; i < 4; i++) {
+        int[] icons = {R.drawable.ic_tab_home, R.drawable.ic_tab_shelf, R.drawable.ic_tab_profile};
+        for (int i = 0; i < 3; i++) {
             final int idx = i;
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
@@ -481,11 +479,10 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
             }
         }
         if (compactTitle != null) {
-            compactTitle.setText(new String[]{"拾音", "分类", "书架", "我的"}[i]);
+            compactTitle.setText(new String[]{"拾音", "书架", "我的"}[i]);
         }
         if (i == 0) showHome();
-        else if (i == 1) showCats();
-        else if (i == 2) showShelf();
+        else if (i == 1) showShelf();
         else showMine();
         updateCompactBar();
     }
@@ -2192,7 +2189,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
     private boolean canShowUpdateResult(int request) {
         if (request != updateRequestGeneration) return false;
         checkingUpdate = false;
-        return !isFinishing() && !isDestroyed() && tab == 3;
+        return !isFinishing() && !isDestroyed() && tab == 2;
     }
 
     /**

@@ -265,7 +265,7 @@ public final class PlaybackTest extends Instrumentation {
             check(onMain(() -> findView(first.getWindow().getDecorView(), TextView.class,
                     "本地缓存推荐") != null), "home displays disk cache immediately");
             final Object firstPage = activityField(activity, "homePage");
-            for (int i = 0; i < 4; i++) { selectMainTab(activity, 2); selectMainTab(activity, 0); }
+            for (int i = 0; i < 4; i++) { selectMainTab(activity, 1); selectMainTab(activity, 0); }
             check(activityField(activity, "homePage") == firstPage,
                     "switching tabs reuses the same home view");
             check(requests.get() == 0, "switching tabs within the update cycle makes zero home requests");
@@ -287,7 +287,7 @@ public final class PlaybackTest extends Instrumentation {
             check(onMain(() -> findView(expired.getWindow().getDecorView(), TextView.class,
                     "本地缓存推荐") != null && !containsProgress(expired.getWindow().getDecorView())),
                     "expired cache stays visible during a silent refresh");
-            selectMainTab(expired, 2);
+            selectMainTab(expired, 1);
             release.countDown();
             await("home response stored while away", () -> onMain(() -> {
                 try { return !(Boolean) activityField(expired, "homeLoading"); }
@@ -310,7 +310,7 @@ public final class PlaybackTest extends Instrumentation {
             }));
             check(onMain(() -> findView(offline.getWindow().getDecorView(), TextView.class,
                     "本地缓存推荐") != null), "failed refresh preserves the previous source section");
-            selectMainTab(offline, 2); selectMainTab(offline, 0);
+            selectMainTab(offline, 1); selectMainTab(offline, 0);
             check(requests.get() == 2, "failed refresh is throttled across tab switches");
             check(Prefs.cachedHome(sourceId, version).savedAt == old,
                     "failed refresh never overwrites the last successful cache");
@@ -617,7 +617,7 @@ public final class PlaybackTest extends Instrumentation {
                     Field tabsField = com.shiyin.app.MainActivity.class.getDeclaredField("tabs");
                     tabsField.setAccessible(true);
                     TextView[] tabs = (TextView[]) tabsField.get(mainActivity);
-                    ((View) tabs[3].getParent()).performClick();
+                    ((View) tabs[2].getParent()).performClick();
                 } catch (Exception e) {
                     throw new AssertionError(e);
                 }
@@ -1030,14 +1030,7 @@ public final class PlaybackTest extends Instrumentation {
                 check(detail.meta != null && !detail.meta.cover.isEmpty(),
                         "source3 detail also returns a cover address");
                 activity = startHome();
-                selectMainTab(activity, 1);
                 final Activity opened = activity;
-                await("live categories rendered", () -> onMain(() -> findView(opened.getWindow()
-                        .getDecorView(), TextView.class, "有声小说") != null));
-                check(onMain(() -> findView(opened.getWindow().getDecorView(), TextView.class,
-                        "正在加载分类…") == null), "live categories render from local cache");
-                screenshot("categories-28.png");
-                selectMainTab(activity, 0);
                 await("home updated", () -> onMain(() -> {
                     try { return !(Boolean) activityField(opened, "homeLoading"); }
                     catch (Exception e) { throw new AssertionError(e); }
@@ -1070,7 +1063,7 @@ public final class PlaybackTest extends Instrumentation {
                         "cold process home displays cache without a loading indicator");
                 check(!(Boolean) activityField(activity, "homeLoading"),
                         "cold process skips recommendation refresh within the cycle");
-                selectMainTab(activity, 2); selectMainTab(activity, 0);
+                selectMainTab(activity, 1); selectMainTab(activity, 0);
                 check(!(Boolean) activityField(activity, "homeLoading"),
                         "returning home after cold launch still makes no refresh");
                 screenshot("home-cache-28.png");
@@ -1087,7 +1080,6 @@ public final class PlaybackTest extends Instrumentation {
         try {
             subscriptionTest();
             homeCacheTest();
-            categoryTest();
             updateLogicTest();
             updateDownloadTest();
         } catch (Throwable failure) {

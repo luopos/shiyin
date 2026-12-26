@@ -224,16 +224,6 @@ public final class LxOnlyHomeTest extends Instrumentation {
             check(onMain(() -> findText(opened.getWindow().getDecorView(), "有声书") == null),
                     "标题净化删除营销关键词");
 
-            // 1b) 分类页：只有洛雪内容入口时给主题搜索入口，不出现内部渠道名。
-            selectMainTab(opened, 1);
-            await("分类页出现主题入口", () -> onMain(() ->
-                    findText(opened.getWindow().getDecorView(), "热门主题") != null));
-            check(onMain(() -> findText(opened.getWindow().getDecorView(), "落雪渠道") == null),
-                    "分类页空态不再点名内部渠道");
-            check(onMain(() -> findText(opened.getWindow().getDecorView(), "经典名著") != null),
-                    "分类页给出主题搜索入口");
-            selectMainTab(opened, 0);
-
             // 2) 有 lrts 时：综合推荐汇聚 lrts 内容，点书卡进搜索（跨源找同一本书）。
             final Map<String, Source> mixed = new LinkedHashMap<>();
             mixed.put(lxId, lxFixture);
