@@ -19,6 +19,7 @@ import android.widget.TextView;
 
 import com.shiyin.app.model.Book;
 import com.shiyin.app.model.Chapter;
+import com.shiyin.app.play.Downloader;
 import com.shiyin.app.play.Player;
 import com.shiyin.app.source.ChapterRepository;
 import com.shiyin.app.source.Source;
@@ -49,6 +50,8 @@ public class DetailActivity extends Activity {
     private ListView chapterList;
     private TextView playBtn;
     private TextView shelfBtn;
+    private TextView downloadBtn;
+    private TextView downloadStatus;
     private ImgView headCover;
     private TextView headTitle;
     private TextView headWho;
@@ -84,8 +87,8 @@ public class DetailActivity extends Activity {
         Book active = player.book();
         if (active != null && book.source.equals(active.source) && book.id.equals(active.id)
                 && (player.state() == Player.PLAYING || player.state() == Player.PAUSED
-                || player.state() == Player.LOADING) && player.index() >= 0) {
-            return player.index();
+                || player.state() == Player.LOADING) && player.originalIndex() >= 0) {
+            return player.originalIndex();
         }
         Prefs.Prog progress = Prefs.progress(book.source, book.id);
         return progress == null ? -1 : progress.chapterIndex;
@@ -155,9 +158,94 @@ public class DetailActivity extends Activity {
         if (shownPage != null) outState.putInt("chapterPage", shownPage.page);
     }
 
+    private final Downloader.Listener downloadListener = new Downloader.Listener() {
+        @Override public void onDownload(Book b, int done, int total, boolean running, String message) {
+            refreshDownloadUi();
+        }
+    };
+
     @Override protected void onResume() {
         super.onResume();
         updatePlayButton();
+        Downloader.get().addListener(downloadListener);
+        refreshDownloadUi();
+    }
+
+    @Override protected void onPause() {
+        Downloader.get().removeListener(downloadListener);
+        super.onPause();
+        Player.get().saveProgress();
+    }
+
+    /* ---------------- 离线下载 ---------------- */
+
+    private static boolean sameBook(Book a, Book b) {
+        return a != null && b != null && a.source.equals(b.source) && a.id.equals(b.id);
+    }
+
+    private static String sizeText(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024L * 1024L) return (bytes / 1024) + " KB";
+        if (bytes < 1024L * 1024L * 1024L) {
+            return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+        }
+        return String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+    }
+
+    private void refreshDownloadUi() {
+        if (downloadBtn == null || downloadStatus == null) return;
+        Downloader.Task t = Downloader.get().task(book);
+        boolean running = t != null && t.running;
+        int done = t == null ? 0 : t.done;
+        int total = t == null ? 0 : t.total;
+        long bytes = t == null ? 0 : t.bytes;
+        boolean allDone = total > 0 && done >= total;
+        String totalText = total > 0 ? String.valueOf(total) : "?";
+        if (running) {
+            downloadBtn.setText("取消下载");
+            downloadStatus.setText("下载中 " + done + "/" + totalText + " 集 · " + sizeText(bytes));
+        } else if (done > 0) {
+            downloadBtn.setText(allDone ? "删除离线" : "继续下载");
+            if (allDone) {
+                downloadStatus.setText("已离线 · 共 " + total + " 集 · " + sizeText(bytes) + " · 源失效也能听");
+            } else {
+                downloadStatus.setText("已缓存 " + done + "/" + totalText + " 集 · " + sizeText(bytes));
+            }
+        } else {
+            downloadBtn.setText("下载离线");
+            downloadStatus.setText("整本下载，每集上限 30 MB，建议使用 Wi-Fi");
+        }
+        if (adapter != null) adapter.setCachedIds(Prefs.offlineChapterIds(book.source, book.id));
+    }
+
+    private void onDownloadClick() {
+        final Downloader d = Downloader.get();
+        Downloader.Task t = d.task(book);
+        if (t != null && t.running) {
+            new AlertDialog.Builder(this).setTitle("取消下载")
+                    .setMessage("已下载的集会保留，之后可点「继续下载」。")
+                    .setNegativeButton("继续下载", null)
+                    .setPositiveButton("取消下载", (dlg, w) -> d.cancel(book))
+                    .show();
+            return;
+        }
+        boolean hasCache = t != null && t.done > 0;
+        boolean allDone = hasCache && t.total > 0 && t.done >= t.total;
+        if (allDone) {
+            new AlertDialog.Builder(this).setTitle("删除离线缓存")
+                    .setMessage("将删除《" + book.title + "》已下载的 " + t.done + " 集（" + sizeText(t.bytes) + "）。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("删除", (dlg, w) -> {
+                        d.deleteBook(DetailActivity.this, book);
+                        refreshDownloadUi();
+                        Ui.toast(DetailActivity.this, "已删除离线缓存");
+                    })
+                    .show();
+            return;
+        }
+        d.downloadBook(this, book);
+        refreshDownloadUi();
+        Ui.toast(this, hasCache ? "继续下载剩余章节" : "开始下载整本");
     }
 
     private View build() {
@@ -250,6 +338,24 @@ public class DetailActivity extends Activity {
                 });
         btns.addView(shelfBtn);
         root.addView(btns);
+
+        /* 离线下载：整本缓存到本地，在线源失效也能听 */
+        LinearLayout dlRow = new LinearLayout(this);
+        dlRow.setOrientation(LinearLayout.HORIZONTAL);
+        dlRow.setGravity(Gravity.CENTER_VERTICAL);
+        dlRow.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 6));
+        downloadBtn = Widgets.button(this, "下载离线", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { onDownloadClick(); }
+        });
+        dlRow.addView(downloadBtn);
+        downloadStatus = Ui.text(this, "", 12f, Ui.DIM);
+        downloadStatus.setLineSpacing(Ui.dp(this, 2), 1f);
+        LinearLayout.LayoutParams dslp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        dslp.leftMargin = Ui.dp(this, 12);
+        downloadStatus.setLayoutParams(dslp);
+        dlRow.addView(downloadStatus);
+        root.addView(dlRow);
 
         /* 简介 */
         description = Ui.text(this, "", 12.5f, Ui.DIM);
@@ -607,7 +713,7 @@ public class DetailActivity extends Activity {
             Player player = Player.get();
             Book active = player.book();
             if (active != null && book.source.equals(active.source) && book.id.equals(active.id)
-                    && player.index() == index && (player.state() == Player.PLAYING
+                    && player.originalIndex() == index && (player.state() == Player.PLAYING
                     || player.state() == Player.PAUSED || player.state() == Player.LOADING)) {
                 if (!player.playRequested()) player.resume(this);
             } else {
@@ -622,9 +728,4 @@ public class DetailActivity extends Activity {
         return false;
     }
 
-    @Override
-    protected void onPause() {
-        super.onPause();
-        Player.get().saveProgress();
-    }
 }

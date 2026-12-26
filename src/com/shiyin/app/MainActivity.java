@@ -28,6 +28,7 @@ import com.shiyin.app.model.Book;
 import com.shiyin.app.model.Cat;
 import com.shiyin.app.net.AppUpdate;
 import com.shiyin.app.net.UpdateInstaller;
+import com.shiyin.app.play.Downloader;
 import com.shiyin.app.play.Player;
 import com.shiyin.app.source.Source;
 import com.shiyin.app.source.SourceHealth;
@@ -1397,6 +1398,15 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showAutoSwitchDialog(); }
                 }));
+        body.addView(settingRow("离线缓存", offlineSummary(),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showOfflineDialog(); }
+                }));
+        body.addView(settingRow("播放时自动缓存",
+                        Prefs.autoCache() ? "已开启 · 在线听过的集自动存本地" : "已关闭 · 只用手动下载",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showAutoCacheDialog(); }
+                }));
 
         body.addView(Widgets.sectionHeader(this, "内容源", null, null));
         // 统一在内容源列表展示：订阅源在前（源1/源2/源3），洛雪渠道在后；点行可检测/屏蔽/恢复。
@@ -2083,6 +2093,89 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
                     showMine();
                     Ui.toast(MainActivity.this, "自动换源已" + (which == 0 ? "开启" : "关闭"));
                 }).setNegativeButton("取消", null).show();
+    }
+
+    private static String sizeText(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024L * 1024L) return (bytes / 1024) + " KB";
+        if (bytes < 1024L * 1024L * 1024L) {
+            return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+        }
+        return String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+    }
+
+    private String offlineSummary() {
+        List<Prefs.OfflineBook> list = Prefs.offlineBooks();
+        if (list.isEmpty()) return "暂无离线内容";
+        long bytes = 0;
+        for (Prefs.OfflineBook ob : list) bytes += ob.bytes();
+        return list.size() + " 本 · " + sizeText(bytes);
+    }
+
+    private void showAutoCacheDialog() {
+        String[] labels = {"开启（推荐）· 在线听过的集自动存一份到本地", "关闭 · 只用手动下载"};
+        int checked = Prefs.autoCache() ? 0 : 1;
+        new AlertDialog.Builder(this).setTitle("播放时自动缓存")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.setAutoCache(which == 0);
+                    dialog.dismiss();
+                    showMine();
+                    Ui.toast(MainActivity.this, "自动缓存已" + (which == 0 ? "开启" : "关闭"));
+                }).setNegativeButton("取消", null).show();
+    }
+
+    /** 离线缓存管理：查看每本书占用的空间，可单独删除或清空全部。 */
+    private void showOfflineDialog() {
+        final List<Prefs.OfflineBook> list = Prefs.offlineBooks();
+        if (list.isEmpty()) {
+            Ui.toast(this, "还没有离线内容，去详情页点「下载离线」");
+            return;
+        }
+        final String[] labels = new String[list.size()];
+        long total = 0;
+        for (int i = 0; i < list.size(); i++) {
+            Prefs.OfflineBook ob = list.get(i);
+            total += ob.bytes();
+            labels[i] = ob.title + "\n已缓存 " + ob.done() + (ob.total > 0 ? "/" + ob.total : "")
+                    + " 集 · " + sizeText(ob.bytes());
+        }
+        final long totalBytes = total;
+        new AlertDialog.Builder(this).setTitle("离线缓存")
+                .setItems(labels, (dialog, which) -> {
+                    final Prefs.OfflineBook ob = list.get(which);
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle(ob.title)
+                            .setMessage("已缓存 " + ob.done() + " 集 · " + sizeText(ob.bytes()))
+                            .setNeutralButton("离线选集", (d, w) -> {
+                                List<com.shiyin.app.model.Chapter> queue = ob.playlist(this);
+                                if (queue.isEmpty()) { Ui.toast(this, "文件已丢失，请重新下载"); return; }
+                                String[] names = new String[queue.size()];
+                                for (int i = 0; i < names.length; i++) names[i] = queue.get(i).title;
+                                new AlertDialog.Builder(this).setTitle(ob.title)
+                                        .setItems(names, (picker, n) -> {
+                                            com.shiyin.app.play.Player.get().setOfflinePlaylist(this, ob.book(), queue, n);
+                                            startActivity(new Intent(this, PlayerActivity.class));
+                                        }).show();
+                            })
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("删除", (d2, w2) -> {
+                                Downloader.get().deleteBook(MainActivity.this, ob.book());
+                                showMine();
+                                Ui.toast(MainActivity.this, "已删除离线缓存");
+                            }).show();
+                })
+                .setNeutralButton("清空全部", (dialog, which) ->
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("清空离线缓存")
+                                .setMessage("将删除全部离线音频（" + sizeText(totalBytes) + "）。")
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("清空", (d2, w2) -> {
+                                    Downloader.get().clearAll(MainActivity.this);
+                                    showMine();
+                                    Ui.toast(MainActivity.this, "已清空离线缓存");
+                                }).show())
+                .setNegativeButton("关闭", null)
+                .show();
     }
 
     private View settingRow(String title, String value, View.OnClickListener onClick) {

@@ -409,6 +409,8 @@ public final class Prefs {
                 b.status = o.optString("status");
                 b.songNum = o.optInt("songNum");
                 b.bookUrl = o.optString("bookUrl");
+                b.shelfKey = o.optString("shelfKey", "");
+                b.kidSafe = o.optBoolean("kidSafe", false);
                 out.add(b);
             }
         } catch (Exception ignored) {
@@ -431,6 +433,8 @@ public final class Prefs {
                 o.put("status", b.status);
                 o.put("songNum", b.songNum);
                 o.put("bookUrl", b.bookUrl);
+                o.put("shelfKey", b.shelfKey == null ? "" : b.shelfKey);
+                o.put("kidSafe", b.kidSafe);
                 a.put(o);
             } catch (Exception ignored) {
             }
@@ -460,7 +464,12 @@ public final class Prefs {
     }
 
     private static boolean same(Book a, Book b) {
-        return a != null && b != null && eq(a.source, b.source) && eq(a.id, b.id);
+        if (a == null || b == null) return false;
+        if (eq(a.source, b.source) && eq(a.id, b.id)) return true;
+        // 只对明确标记了 lx_album 平台身份的曲目做跨渠道合并；
+        // 不同平台 id / 普通用户订阅仍然按 source+id 严格区分。
+        return a.shelfKey != null && a.shelfKey.length() > 0
+                && b.shelfKey != null && a.shelfKey.equals(b.shelfKey);
     }
 
     private static boolean eq(String a, String b) {
@@ -613,6 +622,251 @@ public final class Prefs {
         } catch (Exception ignored) {
         }
         return out;
+    }
+
+    /* ---------------- 离线下载 ---------------- */
+
+    private static final String OFFLINE_PREFIX = "dl.";
+
+    /** 一本书的离线缓存记录（音频文件本身在 files/audio/，这里只记元数据）。 */
+    public static final class OfflineBook {
+        public String source = "";
+        public String bookId = "";
+        public String title = "";
+        public String author = "";
+        public String cover = "";
+        public String bookUrl = "";
+        public String shelfKey = "";
+        public boolean kidSafe;
+        public int total;
+        public long updated;
+        /** 已缓存章节：章节 id → 文件大小（字节）。 */
+        public final java.util.LinkedHashMap<String, Long> chapters =
+                new java.util.LinkedHashMap<>();
+
+        private JSONObject catalog = new JSONObject();
+
+        public void cacheCatalog(List<Chapter> chapters) {
+            catalog = new JSONObject();
+            if (chapters == null) return;
+            for (Chapter c : chapters) {
+                if (c == null) continue;
+                String id = com.shiyin.app.play.AudioStore.chapterId(c);
+                try {
+                    catalog.put(id, new JSONObject().put("i", c.index).put("t", c.title)
+                            .put("d", c.duration).put("p", c.paid));
+                } catch (org.json.JSONException ignored) { }
+            }
+        }
+
+        public List<Chapter> playlist(android.content.Context ctx) {
+            List<Chapter> result = new ArrayList<>();
+            for (String id : chapters.keySet()) {
+                JSONObject item = catalog.optJSONObject(id);
+                Chapter c = new Chapter();
+                c.id = id;
+                c.bookId = bookId;
+                c.index = item == null ? result.size() : item.optInt("i");
+                c.duration = item == null ? 0 : item.optInt("d");
+                c.paid = item != null && item.optBoolean("p");
+                c.title = item == null ? "" : item.optString("t");
+                if (c.title.isEmpty()) c.title = "第 " + (c.index + 1) + " 集";
+                if (com.shiyin.app.play.AudioStore.has(ctx, source, bookId, c)) result.add(c);
+            }
+            Collections.sort(result, (a, b) -> Integer.compare(a.index, b.index));
+            return result;
+        }
+
+        public int done() {
+            return chapters.size();
+        }
+
+        public long bytes() {
+            long sum = 0;
+            for (Long v : chapters.values()) sum += v == null ? 0 : v;
+            return sum;
+        }
+
+        public Book book() {
+            Book b = new Book(source, bookId, title);
+            b.author = author;
+            b.cover = cover;
+            b.bookUrl = bookUrl;
+            b.shelfKey = shelfKey;
+            b.kidSafe = kidSafe;
+            return b;
+        }
+    }
+
+    /** 是否开启「播放时自动缓存」（默认开）：听过的集自动存一份到本地。 */
+    public static boolean autoCache() {
+        return sp.getBoolean("autoCache", true);
+    }
+
+    public static void setAutoCache(boolean on) {
+        sp.edit().putBoolean("autoCache", on).apply();
+    }
+
+    private static String offlineKey(String source, String bookId) {
+        return OFFLINE_PREFIX + (source == null ? "" : source) + "." + (bookId == null ? "" : bookId);
+    }
+
+    private static OfflineBook parseOffline(String raw) {
+        if (raw == null) return null;
+        try {
+            JSONObject o = new JSONObject(raw);
+            OfflineBook ob = new OfflineBook();
+            ob.source = o.optString("source");
+            ob.bookId = o.optString("bookId");
+            ob.title = o.optString("t");
+            ob.author = o.optString("a");
+            ob.cover = o.optString("c");
+            ob.bookUrl = o.optString("url");
+            ob.shelfKey = o.optString("shelf");
+            ob.kidSafe = o.optBoolean("kid");
+            if (o.has("catalog")) ob.catalog = o.getJSONObject("catalog");
+            ob.total = o.optInt("total");
+            ob.updated = o.optLong("u");
+            JSONObject ch = o.optJSONObject("ch");
+            if (ch != null) {
+                java.util.Iterator<String> it = ch.keys();
+                while (it.hasNext()) {
+                    String id = it.next();
+                    ob.chapters.put(id, ch.optLong(id));
+                }
+            }
+            return ob;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void saveOffline(OfflineBook ob) {
+        if (ob == null || ob.bookId == null || ob.bookId.length() == 0) return;
+        try {
+            JSONObject o = new JSONObject();
+            o.put("source", ob.source);
+            o.put("bookId", ob.bookId);
+            o.put("t", ob.title);
+            o.put("a", ob.author);
+            o.put("c", ob.cover);
+            o.put("url", ob.bookUrl);
+            o.put("shelf", ob.shelfKey);
+            o.put("kid", ob.kidSafe);
+            o.put("catalog", ob.catalog);
+            o.put("total", ob.total);
+            o.put("u", ob.updated);
+            JSONObject ch = new JSONObject();
+            for (Map.Entry<String, Long> e : ob.chapters.entrySet()) {
+                ch.put(e.getKey(), e.getValue() == null ? 0L : e.getValue());
+            }
+            o.put("ch", ch);
+            sp.edit().putString(offlineKey(ob.source, ob.bookId), o.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 全部离线书目，最近下载的在前。 */
+    public static List<OfflineBook> offlineBooks() {
+        List<OfflineBook> out = new ArrayList<>();
+        try {
+            for (Map.Entry<String, ?> e : sp.getAll().entrySet()) {
+                if (e.getKey() == null || !e.getKey().startsWith(OFFLINE_PREFIX)) continue;
+                if (!(e.getValue() instanceof String)) continue;
+                OfflineBook ob = parseOffline((String) e.getValue());
+                if (ob != null && ob.chapters.size() > 0) out.add(ob);
+            }
+        } catch (Exception ignored) {
+        }
+        Collections.sort(out, new java.util.Comparator<OfflineBook>() {
+            @Override public int compare(OfflineBook a, OfflineBook b) {
+                return a.updated < b.updated ? 1 : (a.updated == b.updated ? 0 : -1);
+            }
+        });
+        return out;
+    }
+
+    public static OfflineBook offlineBook(String source, String bookId) {
+        return parseOffline(sp.getString(offlineKey(source, bookId), null));
+    }
+
+    /** 某本书已缓存的章节 id 集合（用于目录里标记「已缓存」）。 */
+    public static java.util.Set<String> offlineChapterIds(String source, String bookId) {
+        java.util.HashSet<String> out = new java.util.HashSet<>();
+        OfflineBook ob = offlineBook(source, bookId);
+        if (ob != null) out.addAll(ob.chapters.keySet());
+        return out;
+    }
+
+    /**
+     * 记录一集已缓存到本地。total &lt;= 0 时保留原有总集数。
+     * 首次写入会创建书目记录；同一集重复调用只更新大小，不重复计数。
+     */
+    public static synchronized void saveOfflineCatalog(Book book, int total, List<Chapter> catalog) {
+        if (book == null || book.id == null || book.id.isEmpty()) return;
+        OfflineBook ob = offlineBook(book.source, book.id);
+        if (ob == null) ob = new OfflineBook();
+        ob.source = book.source == null ? "" : book.source;
+        ob.bookId = book.id;
+        ob.title = book.title;
+        ob.author = book.author;
+        ob.cover = book.cover;
+        ob.bookUrl = book.bookUrl;
+        ob.shelfKey = book.shelfKey;
+        ob.kidSafe = book.kidSafe;
+        if (total > 0) ob.total = total;
+        ob.cacheCatalog(catalog);
+        ob.updated = System.currentTimeMillis();
+        saveOffline(ob);
+    }
+
+    public static synchronized void markOffline(Book book, int total, Chapter chapter, long size) {
+        if (book == null || chapter == null) return;
+        String cid = com.shiyin.app.play.AudioStore.chapterId(chapter);
+        if (cid == null || cid.length() == 0) return;
+        OfflineBook ob = offlineBook(book.source, book.id);
+        if (ob == null) {
+            ob = new OfflineBook();
+            ob.source = book.source == null ? "" : book.source;
+            ob.bookId = book.id == null ? "" : book.id;
+        }
+        if (book.title != null && book.title.length() > 0) ob.title = book.title;
+        if (book.author != null && book.author.length() > 0) ob.author = book.author;
+        if (book.cover != null && book.cover.length() > 0) ob.cover = book.cover;
+        if (book.bookUrl != null && book.bookUrl.length() > 0) ob.bookUrl = book.bookUrl;
+        if (book.shelfKey != null && book.shelfKey.length() > 0) ob.shelfKey = book.shelfKey;
+        ob.kidSafe = book.kidSafe;
+        if (total > 0) ob.total = total;
+        JSONObject catalogItem = new JSONObject();
+        try {
+            catalogItem.put("i", chapter.index);
+            catalogItem.put("t", chapter.title);
+            catalogItem.put("d", chapter.duration);
+            catalogItem.put("p", chapter.paid);
+            ob.catalog.put(cid, catalogItem);
+        } catch (org.json.JSONException ignored) { }
+        ob.chapters.put(cid, size);
+        ob.updated = System.currentTimeMillis();
+        saveOffline(ob);
+    }
+
+    /** 删除某本书的离线记录，返回被删掉的记录（调用方据此清理音频文件）。 */
+    public static OfflineBook removeOffline(String source, String bookId) {
+        OfflineBook ob = offlineBook(source, bookId);
+        sp.edit().remove(offlineKey(source, bookId)).apply();
+        return ob;
+    }
+
+    /** 清空全部离线记录（调用方同时清理音频文件）。 */
+    public static void clearOffline() {
+        try {
+            SharedPreferences.Editor ed = sp.edit();
+            for (String key : new ArrayList<>(sp.getAll().keySet())) {
+                if (key != null && key.startsWith(OFFLINE_PREFIX)) ed.remove(key);
+            }
+            ed.apply();
+        } catch (Exception ignored) {
+        }
     }
 
     /* ---------------- 分页目录缓存 ---------------- */

@@ -73,6 +73,9 @@ public final class SourceSwitch {
             boolean exact = got.equals(want);
             boolean contains = got.contains(want) || want.contains(got);
             if (!exact && !contains) continue;
+            // 包含关系只用于识别「XX季｜书名」等平台标题包装；绝不允许换到明显更短的近似标题。
+            // 例如原书「小猪佩奇故事全集」不能因为「小猪佩奇」包含它的一部分就换成短版剪辑。
+            if (!exact && got.length() < want.length()) continue;
             int score = exact ? 1000 : 0;
             score += Math.min(got.length(), want.length());
             if (wantAuthor.length() > 0 && b.author != null
@@ -100,7 +103,21 @@ public final class SourceSwitch {
                     return i;
                 }
             }
+            // 名称相似但不完全相等时，只接受当前章节包含于候选章节（常见「第X集」前缀）；
+            // 反方向会把更长的原章对到较短片段，宁可拒绝换源，不要换错内容。
+            int best = -1;
+            int bestLength = Integer.MAX_VALUE;
+            for (int i = 0; i < size; i++) {
+                Chapter c = page.chapters.get(i);
+                String got = c == null || c.title == null ? "" : SearchMatch.norm(c.title);
+                if (got.length() >= want.length() && got.contains(want) && got.length() < bestLength) {
+                    best = i;
+                    bestLength = got.length();
+                }
+            }
+            if (best >= 0) return best;
         }
+        // 名称无任何匹配时退回页内相对位置，属于高风险歧义，交给调用方限制/拒绝。
         int base = page.page * Source.CHAPTER_PAGE_SIZE;
         int local = globalIndex - base;
         if (local < 0) local = 0;
@@ -167,6 +184,8 @@ public final class SourceSwitch {
         List<Book> hits = s.search(failed.title, 1);
         Book matched = bestMatch(hits, failed);
         if (matched == null) return null;
+        // 换源到洛雪候选后保留稳定书架身份，以便回到源1对应条目也能识别为同一本书
+        matched.shelfKey = failed.shelfKey;
         matched.source = s.id();
 
         int targetPage = Math.max(0, globalIndex / Source.CHAPTER_PAGE_SIZE);

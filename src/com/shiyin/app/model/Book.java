@@ -24,6 +24,11 @@ public class Book implements Serializable {
      * 不落盘，仅在同一次会话里告诉青少年模式：这本书来自儿童关键词，标题也过了黑名单，可以放行。
      */
     public transient boolean kidSafe = false;
+    /**
+     * 洛雪候选切换产生的独立缓存身份。UI 仍按 source+id 管理书架，
+     * 这个稳定身份用于在 lx_kw/lx_qq/lx_wy 等候选间认出同一本已收藏的专辑。
+     */
+    public transient String shelfKey = "";
 
     public Book() {
     }

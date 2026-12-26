@@ -277,6 +277,9 @@ public final class Widgets {
         }
 
         String line3 = join(b.status, srcName(b.source));
+        if (com.shiyin.app.store.Prefs.offlineBook(b.source, b.id) != null) {
+            line3 = line3.length() == 0 ? "已离线" : line3 + " · 已离线";
+        }
         if (line3.length() > 0) {
             TextView s = Ui.text(c, line3, 12f, Ui.DIM2);
             s.setMaxLines(1);

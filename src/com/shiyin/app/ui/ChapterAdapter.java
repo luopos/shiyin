@@ -27,10 +27,19 @@ public class ChapterAdapter extends BaseAdapter {
     private final OnPick onPick;
     private int playingIndex = -1;
     private boolean pickingEnabled = true;
+    private java.util.Set<String> cachedIds = java.util.Collections.emptySet();
 
     public ChapterAdapter(Context ctx, OnPick onPick) {
         this.ctx = ctx;
         this.onPick = onPick;
+    }
+
+    /** 已缓存到本地的章节 id 集合，用于在目录里标记「已缓存」。 */
+    public void setCachedIds(java.util.Set<String> ids) {
+        java.util.Set<String> next = ids == null ? java.util.Collections.<String>emptySet() : ids;
+        if (cachedIds.equals(next)) return;
+        cachedIds = next;
+        notifyDataSetChanged();
     }
 
     public void set(List<Chapter> list) {
@@ -87,6 +96,7 @@ public class ChapterAdapter extends BaseAdapter {
     private static final class Holder {
         TextView no;
         TextView title;
+        TextView tag;
         LinearLayout root;
     }
 
@@ -116,9 +126,18 @@ public class ChapterAdapter extends BaseAdapter {
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             row.addView(title);
 
+            TextView tag = Ui.text(ctx, "已缓存", 10.5f, Ui.TEAL);
+            tag.setVisibility(View.GONE);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            glp.leftMargin = Ui.dp(ctx, 8);
+            tag.setLayoutParams(glp);
+            row.addView(tag);
+
             h = new Holder();
             h.no = no;
             h.title = title;
+            h.tag = tag;
             h.root = row;
             row.setTag(h);
             convertView = row;
@@ -130,6 +149,9 @@ public class ChapterAdapter extends BaseAdapter {
         h.no.setText(String.valueOf((long) c.index + 1));
         h.title.setText(c.title);
         h.root.setEnabled(pickingEnabled);
+
+        boolean cached = cachedIds.contains(com.shiyin.app.play.AudioStore.chapterId(c));
+        h.tag.setVisibility(cached ? View.VISIBLE : View.GONE);
 
         boolean playing = c.index == playingIndex;
         h.title.setTextColor(playing ? Ui.AMBER : Ui.TEXT);

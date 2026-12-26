@@ -178,6 +178,9 @@ public final class LxPlatformSearch {
         b.desc = desc == null ? "" : desc;
         b.songNum = songNum;
         b.bookUrl = "lx_album:" + platform + ":" + albumId;
+        // 跨平台稳定身份：同一专辑会出现在酷我 / QQ / 网易云等多个 lx_* 渠道，
+        // 下载或收藏任一条目后，切到另一个候选渠道仍识别为同一本书。
+        b.shelfKey = "lx_album:" + platform + ":" + albumId;
         return b;
     }
 

@@ -169,6 +169,11 @@ public final class Player {
         return chapters;
     }
 
+    public int originalIndex() {
+        Chapter current = chapter();
+        return offlineQueue && current != null ? current.index : index;
+    }
+
     public int index() {
         return index;
     }
@@ -269,7 +274,17 @@ public final class Player {
     /* ---------------- 播放控制 ---------------- */
 
     /** 换一本书开始播。 */
+    private volatile boolean offlineQueue;
+
+    public void setOfflinePlaylist(Context ctx, Book b, List<Chapter> list, int startIndex) {
+        setPlaylist(ctx, b, list, startIndex, true);
+    }
+
     public void setPlaylist(Context ctx, Book b, List<Chapter> list, int startIndex) {
+        setPlaylist(ctx, b, list, startIndex, false);
+    }
+
+    private void setPlaylist(Context ctx, Book b, List<Chapter> list, int startIndex, boolean offline) {
         if (list == null || list.isEmpty()) {
             stop(ctx);
             book = null;
@@ -284,6 +299,7 @@ public final class Player {
         }
         saveProgress();
         releasePlayer();
+        offlineQueue = offline;
         this.book = b;
         if (b != null) Prefs.rememberLastBook(b);
         this.chapters = list == null ? new ArrayList<Chapter>() : new ArrayList<>(list);
@@ -302,6 +318,7 @@ public final class Player {
         saveProgress();
         releasePlayer();
         loadToken++;
+        offlineQueue = false;
         book = b;
         if (b != null) Prefs.rememberLastBook(b);
         pagedQueue = true;
@@ -409,7 +426,8 @@ public final class Player {
         playWhenReady = true;
         state = LOADING;
         error = "";
-        hint = "正在取播放地址…";
+        final boolean localOnly = offlineQueue;
+        hint = localOnly ? "正在读取离线文件…" : "正在取播放地址…";
         emitState();
         try {
             PlayerService.start(ctx);
@@ -421,6 +439,11 @@ public final class Player {
         Bg.run(new java.util.concurrent.Callable<String>() {
             @Override
             public String call() throws Exception {
+                // 本地有缓存就直接播本地文件：不请求在线源，断网 / 源失效照样能听
+                if (AudioStore.has(ctx, b.source, b.id, c)) {
+                    return AudioStore.file(ctx, b.source, b.id, c).getAbsolutePath();
+                }
+                if (localOnly) throw new java.io.IOException("离线文件已丢失，请重新下载");
                 Source s = Sources.forBook(b);
                 if (s == null) throw new java.io.IOException("这个内容源没有安装，请到「我的 → 内容源」添加订阅");
                 if (com.shiyin.app.source.SourceHealth.isBlocked(s.id())) {
@@ -436,9 +459,19 @@ public final class Player {
                     trySwitch(ctx, token, "拿不到播放地址");
                     return;
                 }
+                if (url.startsWith("/")) {
+                    hint = offlineQueue ? "正在播放离线内容" : "正在播放本地缓存";
+                    emitState();
+                    startUrl(ctx, url, token);
+                    return;
+                }
                 hint = "正在缓冲…";
                 emitState();
                 startUrl(ctx, url, token);
+                // 边播边缓存：在线听过的这一集顺手存一份，源失效 / 断网后还能接着听
+                if (Prefs.autoCache() && b != null && c != null) {
+                    Downloader.get().cacheChapter(ctx, b, c);
+                }
             }
 
             @Override
@@ -459,7 +492,7 @@ public final class Player {
         Book failed = book;
         Chapter current = chapter();
         int failedIndex = index;
-        if (!Prefs.autoSwitch() || switching || failed == null || current == null
+        if (offlineQueue || !Prefs.autoSwitch() || switching || failed == null || current == null
                 || ctx == null || switchTried.size() >= 8) {
             setError(originalError);
             return;
@@ -485,6 +518,7 @@ public final class Player {
                 if (token != loadToken || book != requestBook) return;
                 switching = false;
                 if (r == null) {
+                    if (playLocalIfCached(ctx, token, requestBook, requestChapter)) return;
                     setError(err + " · 已尝试自动换源");
                     return;
                 }
@@ -503,9 +537,20 @@ public final class Player {
             @Override public void fail(Exception e) {
                 if (token != loadToken || book != requestBook) return;
                 switching = false;
+                if (playLocalIfCached(ctx, token, requestBook, requestChapter)) return;
                 setError(err + " · 已尝试自动换源");
             }
         });
+    }
+
+    /** 在线链路都失败时，如果这一集本地有缓存，直接播本地文件兜底。 */
+    private boolean playLocalIfCached(final Context ctx, final int token, Book b, Chapter c) {
+        if (ctx == null || b == null || c == null) return false;
+        if (!AudioStore.has(ctx, b.source, b.id, c)) return false;
+        hint = "正在播放本地缓存";
+        emitState();
+        startUrl(ctx, AudioStore.file(ctx, b.source, b.id, c).getAbsolutePath(), token);
+        return true;
     }
 
     private void startUrl(final Context ctx, final String url, final int token) {
@@ -556,6 +601,12 @@ public final class Player {
                 public boolean onError(MediaPlayer m, int what, int extra) {
                     if (m != mp) return true;
                     prepared = false;
+                    if (url.startsWith("/")) {
+                        // 本地缓存文件坏了：删掉它，回到在线链路重新取地址
+                        try { new java.io.File(url).delete(); } catch (Exception ignored) { }
+                        if (token == loadToken) loadCurrent(ctx);
+                        return true;
+                    }
                     trySwitch(ctx, token,
                             "播放失败（" + what + "/" + extra + "），可能是防盗链或格式不支持");
                     return true;
@@ -673,7 +724,7 @@ public final class Player {
     /** 由 Activity 在 onPause / 定时调用，写进 SharedPreferences。 */
     public void saveProgress() {
         if (book == null || chapter() == null || !prepared) return;
-        Prefs.saveProgress(book.source, book.id, index, position(), duration(),
+        Prefs.saveProgress(book.source, book.id, originalIndex(), position(), duration(),
                 chapter().title);
     }
 

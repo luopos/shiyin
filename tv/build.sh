@@ -88,6 +88,8 @@ SHARED+=(
     "../src/com/shiyin/app/play/PlayerService.java"
     "../src/com/shiyin/app/play/PlayerCardViews.java"
     "../src/com/shiyin/app/play/SourceSwitch.java"
+    "../src/com/shiyin/app/play/AudioStore.java"
+    "../src/com/shiyin/app/play/Downloader.java"
 )
 
 {

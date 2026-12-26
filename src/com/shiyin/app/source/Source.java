@@ -169,6 +169,8 @@ public abstract class Source {
         out.rating = book.rating;
         out.listeners = book.listeners;
         out.bookUrl = book.bookUrl;
+        out.shelfKey = book.shelfKey;
+        out.kidSafe = book.kidSafe;
         return out;
     }
 
