@@ -22,8 +22,8 @@
 | <img src="docs/screenshots/home.png" width="300" alt="手机首页，分类推荐与真实封面"> | <img src="docs/screenshots/subscriptions.png" width="300" alt="手机管理订阅，每条订阅独立显示"> |
 | **TV 首页 · 综合推荐** | **TV 我的 · 订阅卡片与操作** |
 | <img src="docs/screenshots/tv-home.png" width="520" alt="TV 首页，综合推荐与真实封面"> | <img src="docs/screenshots/tv-subscriptions.png" width="520" alt="TV 订阅卡片，遥控器可聚焦并按 OK 操作"> |
-| **手机播放页 · 示例章节** | **分页目录** |
-| <img src="docs/screenshots/player.png" width="300" alt="手机播放页"> | <img src="docs/screenshots/directory.png" width="300" alt="分页目录"> |
+| **手机播放页 · 示例章节** | **分页目录 · 示例第 2 页** |
+| <img src="docs/screenshots/player.png" width="300" alt="手机播放页"> | <img src="docs/screenshots/directory-page-2.png" width="300" alt="每页 50 集，第 2 页从第 51 集开始"> |
 
 ---
 
@@ -547,7 +547,7 @@
 - 可切换周期（1 / 6 / 24 小时）、手动立即检测，也可对单个源手动屏蔽或恢复
 - 所有渠道都测不通时判定为本机网络问题，本轮不做任何屏蔽
 
-**分页目录**
+**分页目录 · 示例第 2 页**
 
 - 每页固定 50 集，页尾「上一页 / 第 x/y 页 / 下一页」，点页码可输入跳转
 - 有缓存先显示再后台刷新；刷新失败保留当前页，照样能播

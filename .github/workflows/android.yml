@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          node test-home.cjs
+          npm test
           npm run build
           unzip -t dist/shiyin.jsplugin.zip
           unzip -p dist/shiyin.jsplugin.zip static/index.html | cmp - static/index.html
@@ -131,8 +131,9 @@ jobs:
               '## 拾音 ' + version,
               '',
               '### 本次更新',
-              '- 重做「管理订阅」弹窗排版：每条订阅独立成行，带「订阅 / 洛雪」标签、标题、地址与渠道、更新时间，整行可点，操作更清晰。',
-              '- 延续：青少年模式搜索不再限制源和结果；首页推荐动态聚合、TV 与手机兜底一致并带真实封面。',
+              '- 首页、搜索、书架、详情和播放页的封面缓存 7 天，重启后可复用。查看不会续期，过期后下次加载时更新。',
+              '- 播放通知也复用封面缓存。图片缓存上限为 64 MiB，可在设置中手动清空。',
+              '- 随附 Songloft 插件 2026.12.27.4，支持持久化封面缓存。限制跨域读取的图源会直接加载原图。',
               '',
               '- 订阅只下发规则，搜索、目录、播放数据由 App 本地直连上游；洛雪脚本只在本地沙箱运行。',
               '- 由 GitHub Actions 从本标签源码自动构建，沿用已有安装包签名。',
