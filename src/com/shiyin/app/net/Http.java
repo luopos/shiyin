@@ -196,9 +196,30 @@ public final class Http {
         }
     }
 
+    /** 单次下载封面，限制解压后的响应大小。 */
+    public static byte[] imageBytes(String url, int maxBytes) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            c.setConnectTimeout(TIMEOUT);
+            c.setReadTimeout(TIMEOUT);
+            c.setInstanceFollowRedirects(true);
+            c.setUseCaches(false);
+            c.setRequestProperty("User-Agent", UA);
+            c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+            c.setRequestProperty("Accept", "image/*,*/*;q=0.8");
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300 || c.getContentLength() > maxBytes) return null;
+            return readAll(c.getInputStream(), c.getContentEncoding(), maxBytes);
+        } finally { c.disconnect(); }
+    }
+
     /* ---------------- 工具 ---------------- */
 
     private static byte[] readAll(InputStream in, String encoding) throws IOException {
+        return readAll(in, encoding, Integer.MAX_VALUE);
+    }
+
+    private static byte[] readAll(InputStream in, String encoding, int maxBytes) throws IOException {
         if (in == null) return new byte[0];
         try {
             if (encoding != null && encoding.toLowerCase().contains("gzip")) {
@@ -207,7 +228,10 @@ public final class Http {
             ByteArrayOutputStream bo = new ByteArrayOutputStream(8192);
             byte[] buf = new byte[8192];
             int n;
-            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            while ((n = in.read(buf)) > 0) {
+                if (n > maxBytes - bo.size()) throw new IOException("响应超过大小上限");
+                bo.write(buf, 0, n);
+            }
             return bo.toByteArray();
         } finally {
             try {

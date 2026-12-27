@@ -4,13 +4,14 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node test-home.cjs",
+    "test": "node test-home.cjs && node test-covers.cjs",
     "build": "songloft-plugin build"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "@songloft/plugin-builder": "^2.28.1"
+    "@songloft/plugin-builder": "^2.28.1",
+    "fake-indexeddb": "^6.2.9"
   }
 }

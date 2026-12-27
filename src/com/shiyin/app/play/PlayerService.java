@@ -53,6 +53,7 @@ public class PlayerService extends Service implements Player.Listener {
     private long lastPositionUpdate;
     private long lastNotificationUpdate;
     private String coverUrl = "";
+    private long artworkUntil;
     private Bitmap artwork;
     private boolean destroyed;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -108,15 +109,19 @@ public class PlayerService extends Service implements Player.Listener {
 
     private void loadArtwork(Book book) {
         final String url = book == null || book.cover == null ? "" : book.cover;
-        if (url.equals(coverUrl)) return;
+        if (url.equals(coverUrl) && System.currentTimeMillis() < artworkUntil) return;
+        boolean changed = !url.equals(coverUrl);
         coverUrl = url;
-        artwork = null;
-        syncWidgetArtwork(url, null);
+        artworkUntil = Long.MAX_VALUE; // Empty URL or pending callback.
+        if (changed || url.isEmpty()) artwork = null;
+        syncWidgetArtwork(url, artwork);
         if (url.isEmpty()) return;
         ImgView.loadBitmap(url, new ImgView.Callback() {
             @Override public void loaded(Bitmap bitmap) {
                 if (!destroyed && url.equals(coverUrl)) {
                     artwork = bitmap;
+                    artworkUntil = bitmap == null ? System.currentTimeMillis() + 60_000
+                            : com.shiyin.app.util.CoverLoader.expiresAt(url, bitmap);
                     syncWidgetArtwork(url, bitmap);
                     refresh();
                 }
@@ -337,6 +342,7 @@ public class PlayerService extends Service implements Player.Listener {
         }
         if (now - lastNotificationUpdate >= 5000) {
             lastNotificationUpdate = now;
+            if (System.currentTimeMillis() >= artworkUntil) loadArtwork(Player.get().book());
             notifyNotification();
         }
     }

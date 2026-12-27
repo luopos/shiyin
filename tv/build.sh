@@ -73,6 +73,8 @@ SHARED=(
     "../src/com/shiyin/app/util/Bg.java"
     "../src/com/shiyin/app/util/Ui.java"
     "../src/com/shiyin/app/util/ImgView.java"
+    "../src/com/shiyin/app/util/CoverLoader.java"
+    "../src/com/shiyin/app/util/CoverDisk.java"
     "../src/com/shiyin/app/util/NetworkType.java"
 )
 # 播放层不能依赖手机版页面：TV 包没有 ui 包，依赖了就一定编不过。

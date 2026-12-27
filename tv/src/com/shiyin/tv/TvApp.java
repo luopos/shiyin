@@ -6,6 +6,7 @@ import com.shiyin.app.kid.KidMode;
 import com.shiyin.app.source.Subscriptions;
 import com.shiyin.app.store.Prefs;
 import com.shiyin.app.util.Bg;
+import com.shiyin.app.util.CoverLoader;
 
 import java.net.CookieHandler;
 import java.net.CookieManager;
@@ -21,6 +22,7 @@ public class TvApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        CoverLoader.init(this);
 
         // 源站有会话依赖（先列表页拿 cookie 再取详情），与手机版保持一致。
         CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);

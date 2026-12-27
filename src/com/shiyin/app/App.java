@@ -6,6 +6,7 @@ import com.shiyin.app.kid.KidMode;
 import com.shiyin.app.source.Subscriptions;
 import com.shiyin.app.store.Prefs;
 import com.shiyin.app.util.Bg;
+import com.shiyin.app.util.CoverLoader;
 
 import java.net.CookieHandler;
 import java.net.CookieManager;
@@ -17,6 +18,7 @@ public class App extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        CoverLoader.init(this);
 
         // 源站要会话（先访问列表页拿 cookie，再取详情），统一挂一个内存 cookie 罐
         CookieManager cm = new CookieManager(null, CookiePolicy.ACCEPT_ALL);

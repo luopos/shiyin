@@ -475,20 +475,90 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return
 function fmtTime(ts){if(!ts)return '从未';var a=Date.now()-ts;if(a<0)return '刚刚';var m=Math.floor(a/60000);if(m<1)return '刚刚';if(m<60)return m+'分钟前';var h=Math.floor(m/60);if(h<24)return h+'小时前';return Math.floor(h/24)+'天前'}
 function pTime(s){s=Number(s)||0;var m=Math.floor(s/60),x=Math.floor(s%60);return ('0'+m).slice(-2)+':'+('0'+x).slice(-2)}
 function el(t,c){var e=document.createElement(t);if(c)e.className=c;return e}
+var coverTTL=604800000,coverDB,coverPending=new Map();
+function openCovers(){
+  if(!coverDB)coverDB=new Promise(function(resolve){
+    try{
+      var req=indexedDB.open('shiyin-covers-v1',1);
+      req.onupgradeneeded=function(){req.result.createObjectStore('images').createIndex('until','until')};
+      req.onsuccess=function(){resolve(req.result)};
+      req.onerror=req.onblocked=function(){resolve(null)};
+    }catch(e){resolve(null)}
+  });
+  return coverDB;
+}
+async function coverStore(key,value){
+  var db=await openCovers();
+  if(!db)return;
+  var write=value!==undefined;
+  return new Promise(function(resolve){
+    try{
+      var tx=db.transaction('images',write?'readwrite':'readonly'),store=tx.objectStore('images');
+      tx.onabort=tx.onerror=function(){resolve()};
+      if(!write){var read=store.get(key);read.onsuccess=function(){resolve(read.result)};return}
+      tx.oncomplete=function(){resolve()};
+      if(!value){store.delete(key);return}
+      store.put(value,key);
+      var count=store.count();
+      count.onsuccess=function(){
+        var extra=count.result-256;
+        store.index('until').openKeyCursor().onsuccess=function(e){
+          var cursor=e.target.result;
+          if(cursor&&(cursor.key<=Date.now()||extra>0)){store.delete(cursor.primaryKey);extra--;cursor.continue()}
+        };
+      };
+    }catch(e){resolve()}
+  });
+}
+async function cachedCover(key,download){
+  if(coverPending.has(key))return coverPending.get(key);
+  var task=(async function(){
+    var saved=await coverStore(key),now=Date.now();
+    if(saved&&saved.until>now&&saved.until<=now+coverTTL)return saved;
+    var entry=await download();
+    if(entry&&entry.until>Date.now()&&coverPending.get(key)===task)await coverStore(key,entry);
+    return entry;
+  })();
+  coverPending.set(key,task);
+  try{return await task}finally{if(coverPending.get(key)===task)coverPending.delete(key)}
+}
+async function remoteCover(img,url){
+  if(typeof indexedDB==='undefined'||!/^https?:/i.test(url)){img.src=url;return}
+  try{
+    var key='url:'+url;
+    var entry=await cachedCover(key,async function(){
+      var r=await fetch(url,{referrerPolicy:'no-referrer',cache:'no-store',credentials:'omit'});
+      if(!r.ok)throw Error('HTTP '+r.status);
+      var blob=await r.blob();
+      if(!blob.size||blob.size>8388608||blob.type.indexOf('image/')!==0)throw Error('invalid cover');
+      return {image:blob,until:Date.now()+coverTTL};
+    });
+    var local=URL.createObjectURL(entry.image);
+    img.onload=function(){URL.revokeObjectURL(local)};
+    img.addEventListener('error',function(){URL.revokeObjectURL(local);coverStore(key,null)},{once:true});
+    img.src=local;
+  }catch(e){img.src=url}
+}
+async function playerCover(key,query){
+  if(pCovers[key]&&pCovers[key].until>Date.now())return pCovers[key].image;
+  try{
+    var entry=await cachedCover(key,async function(){
+      var start=Date.now(),r=await fetch(PB+'/cover?'+query,{cache:'no-store'}),d=await r.json();
+      if(d.ok&&d.data_url)return {image:d.data_url,until:start+Math.min(coverTTL,Number(d.ttl_ms)||0)};
+    });
+    if(entry){
+      if(Object.keys(pCovers).length>=64)pCovers={};
+      pCovers[key]=entry;
+      return entry.image;
+    }
+  }catch(e){}
+  return '';
+}
+function coverOf(pid){return playerCover('p'+pid,'playlist_id='+pid)}
+function coverOfSong(sid){return playerCover('s'+sid,'song_id='+sid)}
 async function pGet(path){var r=await fetch(PB+path);var d;try{d=await r.json()}catch(e){throw new Error('HTTP '+r.status+' 非 JSON')}if(!r.ok||!d.ok)throw new Error(d.error||('HTTP '+r.status));return d}
 async function pPost(path,body){var r=await fetch(PB+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});var d;try{d=await r.json()}catch(e){throw new Error('HTTP '+r.status+' 非 JSON')}if(!r.ok||!d.ok)throw new Error(d.error||('HTTP '+r.status));return d}
 
-async function coverOf(pid){
-  if(pCovers[pid])return pCovers[pid];
-  try{var r=await fetch(PB+'/cover?playlist_id='+pid);var d=await r.json();if(d.ok&&d.data_url){pCovers[pid]=d.data_url;return d.data_url}}catch(e){}
-  return '';
-}
-async function coverOfSong(sid){
-  var k='s'+sid;
-  if(pCovers[k])return pCovers[k];
-  try{var r=await fetch(PB+'/cover?song_id='+sid);var d=await r.json();if(d.ok&&d.data_url){pCovers[k]=d.data_url;return d.data_url}}catch(e){}
-  return '';
-}
 function setToggle(node,playing){if(!node)return;node.innerHTML=playing?'<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>':'<path d="M8 5v14l11-7z"/>'}
 
 /* ---------- 页面切换 ---------- */
@@ -720,7 +790,7 @@ async function doRemove(mode){
     if(!d.ok)throw new Error(d.error||'失败');
     closeSheet();
     pBooks=pBooks.filter(function(b){return b.id!==pid});
-    delete pEps[pid];delete pCovers[pid];
+    delete pEps[pid];delete pCovers["p"+pid];coverPending.delete("p"+pid);await coverStore("p"+pid,null);
     setTab('shelf');renderShelf();loadPlayer();
   }catch(e){alert('移除失败：'+e.message)}
 }
@@ -851,12 +921,13 @@ async function doSearch(){
       out.appendChild(heading);
       groups[sourceId].forEach(function(it){
       var c=el('div','res');
-      var cover=it.cover?'<div class="cv"><img src="'+esc(it.cover)+'" onerror="this.remove()"></div>':'<div class="cv"></div>';
+      var cover=it.cover?'<div class="cv"><img referrerpolicy="no-referrer" onerror="this.remove()"></div>':'<div class="cv"></div>';
       var srcTag='';
       c.innerHTML=cover+'<div class="col"><div class="t1">'+srcTag+esc(it.title)+'</div>'+
         '<div class="t2">'+esc(it.author||'')+(it.narrator?' · 播讲 '+esc(it.narrator):'')+(it.songNum?' · 共 '+esc(it.songNum)+' 集':'')+'</div>'+
         '<div class="rr"><button class="btn sm" data-act="detail">查看章节</button>'+
         '<button class="btn sm pri" data-act="import">导入全本</button></div><div class="detail"></div></div>';
+      if(it.cover)remoteCover(c.querySelector("img"),it.cover);
       c.querySelector('[data-act=detail]').onclick=function(){loadDetail(c,it.source||src,it.id)};
       c.querySelector('[data-act=import]').onclick=function(e){doImport(e.target,it.source||src,it.id,it.title)};
       out.appendChild(c);
@@ -912,7 +983,7 @@ function renderRecommendations(groups){
       function fallback(){cover.textContent=title.slice(0,2)}
       if(item.cover&&item.cover.indexOf('https://')===0){
         var img=el('img');img.loading='lazy';img.alt='';img.referrerPolicy='no-referrer';
-        img.onerror=fallback;cover.appendChild(img);img.src=item.cover;
+        img.onerror=fallback;cover.appendChild(img);remoteCover(img,item.cover);
       }else fallback();
       var text=el('div','t1');text.textContent=title;col.appendChild(text);
       if(item.author){var sub=el('div','t2');sub.textContent=item.author;col.appendChild(sub)}

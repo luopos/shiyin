@@ -108,9 +108,9 @@ public class TvMainActivity extends Activity {
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         int keepTab = tab;
-        View keepHome = homePage;
+        // buildRoot 会替换 content，先从旧容器移除需要复用的首页。
+        if (homePage != null && homePage.getParent() == content) content.removeView(homePage);
         setContentView(buildRoot());
-        homePage = keepHome;
         selectTab(keepTab);
     }
 

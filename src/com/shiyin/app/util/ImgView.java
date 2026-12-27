@@ -2,45 +2,28 @@ package com.shiyin.app.util;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.os.Handler;
-import android.os.Looper;
 import android.text.TextPaint;
 import android.util.LruCache;
 import android.widget.ImageView;
 
-import com.shiyin.app.net.Http;
 import com.shiyin.app.model.Book;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /** 页面和通知共用封面缓存；同一 URL 的并发请求只下载一次。 */
 public final class ImgView extends ImageView {
-    private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(8 * 1024 * 1024) {
-        @Override protected int sizeOf(String key, Bitmap bitmap) {
-            // getAllocationByteCount 是 API19，Android 4.1 只有 getByteCount（API12）。
-            return bitmap.getByteCount();
-        }
-    };
     private static final LruCache<String, Bitmap> PLACEHOLDERS =
             new LruCache<String, Bitmap>(2 * 1024 * 1024) {
         @Override protected int sizeOf(String key, Bitmap bitmap) {
             return bitmap.getByteCount();
         }
     };
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(16);
-    private static final Map<String, List<Callback>> WAITERS = new HashMap<>();
-    private static final Handler UI = new Handler(Looper.getMainLooper());
+    private long currentUntil;
     private String current;
     private String currentTitle = "";
     private float radiusDp = 8f;
@@ -70,8 +53,10 @@ public final class ImgView extends ImageView {
     }
 
     public void load(final String url, final String fallbackTitle) {
-        if (url != null && url.equals(current) && currentTitle.equals(fallbackTitle) && getDrawable() != null) return;
+        if (url != null && url.equals(current) && currentTitle.equals(fallbackTitle) && getDrawable() != null
+                && System.currentTimeMillis() < currentUntil) return;
         current = url;
+        currentUntil = 0;
         currentTitle = fallbackTitle;
         setImageDrawable(null);
         if (url == null || url.isEmpty()) {
@@ -81,6 +66,7 @@ public final class ImgView extends ImageView {
         loadBitmap(url, new Callback() {
             @Override public void loaded(Bitmap bitmap) {
                 if (!url.equals(current) || !currentTitle.equals(fallbackTitle)) return;
+                currentUntil = CoverLoader.expiresAt(url, bitmap);
                 setImageBitmap(bitmap != null ? bitmap : placeholder(fallbackTitle));
             }
         });
@@ -127,12 +113,7 @@ public final class ImgView extends ImageView {
      * 与稍后 ImgView.load(url) 共用 WAITERS，同 URL 不会重复下载。
      */
     public static void prefetch(final String url) {
-        if (url == null || url.length() == 0 || CACHE.get(url) != null) return;
-        loadBitmap(url, new Callback() {
-            @Override public void loaded(Bitmap bitmap) {
-                // 只预热缓存；列表行创建后会从 CACHE 立即取图。
-            }
-        });
+        loadBitmap(url, null);
     }
 
     public static void prefetchBooks(List<Book> books) {
@@ -143,66 +124,7 @@ public final class ImgView extends ImageView {
     }
 
     public static void loadBitmap(final String url, final Callback callback) {
-        synchronized (WAITERS) {
-            Bitmap cached = CACHE.get(url);
-            if (cached != null) {
-                final Bitmap result = cached;
-                UI.post(new Runnable() {
-                    @Override public void run() { callback.loaded(result); }
-                });
-                return;
-            }
-            List<Callback> pending = WAITERS.get(url);
-            if (pending != null) {
-                pending.add(callback);
-                return;
-            }
-            pending = new ArrayList<>();
-            pending.add(callback);
-            WAITERS.put(url, pending);
-        }
-        POOL.execute(new Runnable() {
-            @Override public void run() {
-                // 先按原地址拉；若失败（常见于部分设备不信任源站证书链）且是 https，
-                // 再退回 http 试一次（源站 80 端口通常直接提供图片且不强制跳转）。
-                Bitmap bitmap = fetchBitmap(url);
-                if (bitmap == null && url.startsWith("https://")) {
-                    bitmap = fetchBitmap("http://" + url.substring("https://".length()));
-                }
-                final Bitmap result = bitmap;
-                if (result != null) CACHE.put(url, result);
-                final List<Callback> callbacks;
-                synchronized (WAITERS) { callbacks = WAITERS.remove(url); }
-                UI.post(new Runnable() {
-                    @Override public void run() {
-                        if (callbacks == null) return;
-                        for (Callback waiter : callbacks) waiter.loaded(result);
-                    }
-                });
-            }
-        });
-    }
-
-    private static Bitmap fetchBitmap(String url) {
-        Bitmap bitmap = null;
-        try {
-            // 用 once 而非带 4 次重试的 get：封面不值得重试，失败要快速落到 http 兜底
-            Http.Resp response = Http.once(url, null);
-            if (response.ok() && response.bytes != null && response.bytes.length > 0) {
-                byte[] bytes = response.bytes;
-                BitmapFactory.Options bounds = new BitmapFactory.Options();
-                bounds.inJustDecodeBounds = true;
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
-                int sample = 1;
-                while (Math.max(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2;
-                BitmapFactory.Options options = new BitmapFactory.Options();
-                options.inSampleSize = sample;
-                bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
-            }
-        } catch (Exception ignored) {
-            // 封面失败不阻塞列表或播放。
-        }
-        return bitmap;
+        CoverLoader.load(url, callback);
     }
 
     @Override protected void onDraw(Canvas canvas) {
@@ -220,5 +142,4 @@ public final class ImgView extends ImageView {
         canvas.restoreToCount(save);
     }
 
-    public static void clearCache() { CACHE.evictAll(); }
 }

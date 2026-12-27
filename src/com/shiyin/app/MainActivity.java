@@ -746,8 +746,7 @@ public class MainActivity extends Activity implements Player.Listener, KidMode.L
         body.addView(settingRow("清空图片缓存", "", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                ImgView.clearCache();
-                Ui.toast(MainActivity.this, "已清空");
+                com.shiyin.app.util.CoverLoader.clear(() -> Ui.toast(MainActivity.this, "已清空"));
             }
         }));
 

@@ -317,6 +317,16 @@ public final class TvRegressionTest extends Instrumentation {
                 }
             });
             check(true, "home renders dynamic platform recommendations");
+            check(onMain(new Condition() {
+                @Override public boolean ok() {
+                    View oldRoot = ((ViewGroup) main.findViewById(android.R.id.content)).getChildAt(0);
+                    TextView title = findView(oldRoot, TextView.class, "鬼吹灯");
+                    main.onConfigurationChanged(new Configuration(main.getResources().getConfiguration()));
+                    View newRoot = ((ViewGroup) main.findViewById(android.R.id.content)).getChildAt(0);
+                    return title != null && newRoot != oldRoot
+                            && findView(newRoot, TextView.class, "鬼吹灯") == title;
+                }
+            }), "configuration change reattaches the existing home view");
             // 断网/动态失败时的兜底快照也必须带真实封面，且与手机版同源。
             boolean fallbackCover = true;
             for (com.shiyin.app.source.Recommendations.Section sec :
